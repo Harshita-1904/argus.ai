@@ -1,0 +1,17 @@
+output/
+data/
+amip_env/
+*.pyc
+__pycache__/
+.git/
+.gitignore
+*.pdf
+*.md
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+Dockerfile
+docker-compose.yml
+.dockerignore
+.env

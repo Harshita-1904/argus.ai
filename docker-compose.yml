@@ -1,0 +1,48 @@
+services:
+  atlas:
+    build: .
+    ports:
+      - "5000:5000"
+    volumes:
+      - atlas-output:/app/output
+      - atlas-data:/app/data
+      - ./yara_rules:/app/yara_rules:ro
+    environment:
+      - GLM_API_KEY=${GLM_API_KEY:-}
+      - LLM_BASE_URL=${LLM_BASE_URL:-https://api.ai.oac/v1}
+      - LLM_MODEL=${LLM_MODEL:-Basic_no_think}
+      - CHAT_MODEL=${CHAT_MODEL:-Basic_no_think}
+      - LLM_VERIFY_SSL=${LLM_VERIFY_SSL:-true}
+      - FLASK_SECRET_KEY=${FLASK_SECRET_KEY:-}
+      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-}
+      - GHIDRA_INSTALL_DIR=/opt/ghidra
+      - LLM_MAX_CHARS=50000
+      - LARGE_FILE_THRESHOLD=50
+      - LARGE_FILE_GHIDRA_TIMEOUT=1800
+      - LARGE_FILE_MAX_FUNCTIONS=5000
+      - LARGE_FILE_BFS_BASE_DEPTH=2
+      - LARGE_FILE_BFS_MAX_DEPTH=5
+      - LARGE_FILE_ENTROPY_GATE=7.2
+      - LARGE_FILE_CONCURRENCY=1
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: "2"
+        reservations:
+          memory: 1G
+    pids_limit: 100
+    tmpfs:
+      - /tmp:size=512m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:5000/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+volumes:
+  atlas-output:
+  atlas-data:

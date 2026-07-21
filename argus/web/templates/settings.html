@@ -1,0 +1,180 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<style>
+.password-wrapper { position: relative; }
+.password-wrapper .input-field { padding-right: 38px; }
+.password-toggle {
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 4px;
+    font-size: 16px;
+    line-height: 1;
+}
+.password-toggle:hover { color: var(--text-secondary); }
+</style>
+<div class="page-header">
+    <h1>Settings</h1>
+    <p>Configure argus.ai pipeline components</p>
+</div>
+
+<div class="grid grid-2">
+    <div class="card">
+        <div class="card-title">LLM Configuration</div>
+        <form method="POST">
+            <div class="mb-16">
+                <label style="font-size:13px;color:var(--text-secondary);display:block;margin-bottom:6px;">API Key</label>
+                <div class="password-wrapper">
+                    <input type="password" name="llm_key" class="input-field" placeholder="{{ 'Currently set' if config.llm_key_set else 'Enter API key...' }}">
+                    <button type="button" class="password-toggle" onclick="togglePassword(this)">
+                        <i class="ti ti-eye"></i>
+                    </button>
+                </div>
+                <div class="text-muted text-xs mt-8">Environment variable: GLM_API_KEY or OPENAI_API_KEY</div>
+            </div>
+            <div class="mb-16">
+                <label style="font-size:13px;color:var(--text-secondary);display:block;margin-bottom:6px;">Base URL</label>
+                <input type="text" name="llm_base_url" class="input-field" value="{{ config.llm_base_url }}">
+            </div>
+            <div class="mb-16">
+                <label style="font-size:13px;color:var(--text-secondary);display:block;margin-bottom:6px;">Model</label>
+                <input type="text" name="llm_model" class="input-field" value="{{ config.llm_model }}">
+                <div class="text-muted text-xs mt-8">Supports any OpenAI-compatible API (GLM, GPT, Claude via proxy, etc.)</div>
+            </div>
+
+            <hr class="section-divider">
+
+            <div class="card-title">Ghidra Configuration</div>
+            <div class="mb-16">
+                <label style="font-size:13px;color:var(--text-secondary);display:block;margin-bottom:6px;">Ghidra Install Directory</label>
+                <input type="text" name="ghidra_dir" class="input-field" value="{{ config.ghidra_dir }}" placeholder="~/Downloads/ghidra_12.1_PUBLIC">
+                <div class="text-muted text-xs mt-8">
+                    {% if config.ghidra_exists %}
+                    <span class="badge badge-green">Found</span>
+                    {% else %}
+                    <span class="badge badge-yellow">Not Found</span> Ghidra is optional - pipeline works without it
+                    {% endif %}
+                </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary">Save Settings</button>
+            <button type="button" class="btn btn-secondary" id="testLlmBtn" onclick="testLlmConnection()">Test LLM Connection</button>
+        </form>
+    </div>
+
+    <div>
+        <div class="card">
+            <div class="card-title">Pipeline Status</div>
+            <table>
+                <tr>
+                    <td style="color:var(--text-muted)">LLM API</td>
+                    <td>{% if config.llm_key_set %}<span class="badge badge-green">Configured</span>{% else %}<span class="badge badge-yellow">Not Set</span>{% endif %}</td>
+                </tr>
+                <tr>
+                    <td style="color:var(--text-muted)">Ghidra</td>
+                    <td>{% if config.ghidra_exists %}<span class="badge badge-green">Available</span>{% else %}<span class="badge badge-yellow">Not Found</span>{% endif %}</td>
+                </tr>
+                <tr>
+                    <td style="color:var(--text-muted)">Model</td>
+                    <td class="mono text-sm">{{ config.llm_model }}</td>
+                </tr>
+                <tr>
+                    <td style="color:var(--text-muted)">Base URL</td>
+                    <td class="mono text-xs">{{ config.llm_base_url }}</td>
+                </tr>
+                <tr>
+                    <td style="color:var(--text-muted)">Max Concurrent Jobs</td>
+                    <td><span class="badge badge-green">{{ config.max_concurrent_jobs }}</span> <span class="text-muted text-xs">Set via MAX_CONCURRENT_JOBS env var</span></td>
+                </tr>
+            </table>
+        </div>
+
+        <div class="card">
+            <div class="card-title">Supported Analysis Steps</div>
+            <div class="mb-8" style="padding:8px 12px; background:var(--bg-secondary); border-radius:6px;">
+                <span class="badge badge-green" style="min-width:50px;text-align:center">1</span>
+                <span style="margin-left:8px; font-size:13px;">Static Analysis (hashes, PE, strings, entropy)</span>
+            </div>
+            <div class="mb-8" style="padding:8px 12px; background:var(--bg-secondary); border-radius:6px;">
+                <span class="badge badge-green" style="min-width:50px;text-align:center">2</span>
+                <span style="margin-left:8px; font-size:13px;">YARA Rule Scanning</span>
+            </div>
+            <div class="mb-8" style="padding:8px 12px; background:var(--bg-secondary); border-radius:6px;">
+                <span class="badge badge-{{ 'green' if config.ghidra_exists else 'yellow' }}" style="min-width:50px;text-align:center">3</span>
+                <span style="margin-left:8px; font-size:13px;">Ghidra Decompilation</span>
+            </div>
+            <div class="mb-8" style="padding:8px 12px; background:var(--bg-secondary); border-radius:6px;">
+                <span class="badge badge-{{ 'green' if config.ghidra_exists else 'yellow' }}" style="min-width:50px;text-align:center">4</span>
+                <span style="margin-left:8px; font-size:13px;">Graph Processing & NLP (TTP mapping)</span>
+            </div>
+            <div class="mb-8" style="padding:8px 12px; background:var(--bg-secondary); border-radius:6px;">
+                <span class="badge badge-{{ 'green' if config.llm_key_set else 'yellow' }}" style="min-width:50px;text-align:center">5</span>
+                <span style="margin-left:8px; font-size:13px;">LLM Threat Assessment</span>
+            </div>
+            <div class="mb-8" style="padding:8px 12px; background:var(--bg-secondary); border-radius:6px;">
+                <span class="badge badge-green" style="min-width:50px;text-align:center">6</span>
+                <span style="margin-left:8px; font-size:13px;">Report Generation (JSON + TXT)</span>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-title">Quick Start</div>
+            <div class="mono text-xs" style="background:var(--bg-primary);padding:12px;border-radius:8px;line-height:1.8;">
+                <div style="color:var(--text-muted)"># CLI usage:</div>
+                <div>python run.py analyze sample.exe</div>
+                <div>python run.py analyze sample.exe --skip-ghidra --skip-llm</div>
+                <div>python run.py static sample.exe</div>
+                <div>python run.py yara sample.exe</div>
+                <div>python run.py llm sample.exe</div>
+                <div>python run.py sample-rules</div>
+                <div>python run.py check</div>
+                <div style="color:var(--text-muted);margin-top:8px;"># Web UI:</div>
+                <div>python web.py</div>
+                <div style="color:var(--text-muted);margin-top:8px;"># Set LLM key:</div>
+                <div>export GLM_API_KEY=your_key</div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+function togglePassword(btn) {
+    var input = btn.previousElementSibling;
+    var icon = btn.querySelector('i');
+    if (input.type === 'password') {
+        input.type = 'text';
+        icon.className = 'ti ti-eye-off';
+    } else {
+        input.type = 'password';
+        icon.className = 'ti ti-eye';
+    }
+}
+function testLlmConnection() {
+    var btn = document.getElementById('testLlmBtn');
+    btn.disabled = true;
+    btn.textContent = 'Testing...';
+    fetch('/api/test/llm', { method: 'POST' })
+        .then(function(r) { return r.json(); })
+        .then(function(data) {
+            if (data.status === 'ok') {
+                showToast('LLM connected! Model: ' + data.model + ' — Response: ' + data.response, 'success', 6000);
+            } else {
+                showToast('LLM error: ' + data.error, 'error', 8000);
+            }
+        })
+        .catch(function(err) { showToast('Request failed: ' + err, 'error'); })
+        .finally(function() {
+            btn.disabled = false;
+            btn.textContent = 'Test LLM Connection';
+        });
+}
+</script>
+{% endblock %}

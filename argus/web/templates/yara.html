@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}YARA Rules{% endblock %}
+{% block content %}
+<div class="page-header">
+    <h1>YARA Rules</h1>
+    <p>View and manage YARA detection rules</p>
+</div>
+
+<div class="grid grid-3 mb-16">
+    <div class="stat-card accent">
+        <div class="stat-value">{{ rules|length }}</div>
+        <div class="stat-label">Rule Files</div>
+    </div>
+    <div class="stat-card green">
+        <div class="stat-value">{{ rules|sum(attribute='rule_count') }}</div>
+        <div class="stat-label">Total Rules</div>
+    </div>
+    <div class="stat-card purple">
+        <div class="stat-value">{{ (rules|sum(attribute='size') / 1024)|round(1) }}</div>
+        <div class="stat-label">Total Size (KB)</div>
+    </div>
+</div>
+
+{% for rule in rules %}
+<div class="card">
+    <div class="flex-between mb-8">
+        <div>
+            <strong>{{ rule.name }}</strong>
+            <span class="text-muted text-sm" style="margin-left:8px">{{ rule.rule_count }} rules | {{ (rule.size/1024)|round(1) }} KB</span>
+        </div>
+        <span class="text-muted text-xs">{{ rule.modified[:19] }}</span>
+    </div>
+    <details>
+        <summary style="cursor:pointer;color:var(--accent);font-size:13px;margin-bottom:8px;">Show Rules</summary>
+        <div class="yara-code">{{ rule.content }}</div>
+    </details>
+</div>
+{% endfor %}
+
+{% if not rules %}
+<div class="card" style="text-align:center; padding:40px;">
+    <p class="text-muted">No YARA rules found.</p>
+    <p class="text-muted text-sm mt-8">Run <code>python run.py sample-rules</code> to generate default rules, or analyze a sample to auto-generate rules.</p>
+</div>
+{% endif %}
+{% endblock %}

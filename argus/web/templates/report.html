@@ -1,0 +1,1128 @@
+{% extends "base.html" %}
+{% block title %}Report - {{ report.file_information.file_name }}{% endblock %}
+{% block content %}
+<div class="page-header">
+    <div class="flex-between">
+        <div>
+            <h1>{{ report.file_information.file_name }}</h1>
+            <p>{% if report.malware_category and report.malware_category != 'Unknown' %}{{ report.malware_category }} | {% endif %}{{ report.malware_family }} | {{ report.family_match_confidence }} match | {{ report.generated_at if report.generated_at else report.report_metadata.generated_at }}</p>
+        </div>
+        <div class="flex gap-8">
+            <a href="/report/{{ filename }}/download/json" class="btn btn-secondary btn-sm">Download JSON file</a>
+            <a href="/report/{{ filename }}/download/txt" class="btn btn-secondary btn-sm">Download TXT file</a>
+            <a href="/report/{{ filename }}/download/pdf" class="btn btn-secondary btn-sm">Download PDF file</a>
+            <a href="/" class="btn btn-secondary btn-sm">Back</a>
+        </div>
+    </div>
+</div>
+
+{% if report.is_benign %}
+<div class="card" style="border: 1px solid #22c55e; background: rgba(34, 197, 94, 0.08);">
+    <div class="flex-between">
+        <div>
+            <div style="font-size: 16px; font-weight: 700; color: #22c55e;">&#10003; Benign Software Detected</div>
+            <p style="margin-top: 8px; line-height: 1.6;">This file has been identified as <strong>legitimate software</strong>, not malware. No TTPs, capabilities, or IOCs are reported.</p>
+            {% if report.benign_reasons %}
+            <div style="margin-top: 12px;">
+                <strong style="font-size: 13px;">Evidence of legitimacy:</strong>
+                <ul style="margin-top: 6px; padding-left: 20px;">
+                    {% for reason in report.benign_reasons %}
+                    <li style="font-size: 13px; color: var(--text-muted); margin-bottom: 4px;">{{ reason }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% elif report.report_metadata.report_source == 'static_fallback_enhanced' %}
+<div class="card" style="border: 1px solid #f59e0b; background: rgba(245, 158, 11, 0.08);">
+    <div style="font-size: 16px; font-weight: 700; color: #f59e0b;">&#9888; Partial Analysis — LLM Unavailable</div>
+    <p style="margin-top: 8px; line-height: 1.6;">LLM analysis failed (API timeout or error). This report was generated from <strong>static API-to-TTP mapping, behavioral pattern matching, and YARA signature analysis</strong> — no natural language reasoning was applied. TTPs, capabilities, and category predictions are based on database lookups, not contextual code analysis. Treat assessments as preliminary.</p>
+</div>
+{% elif report.report_metadata.report_source == 'static_fallback' %}
+<div class="card" style="border: 1px solid #ef4444; background: rgba(239, 68, 68, 0.08);">
+    <div style="font-size: 16px; font-weight: 700; color: #ef4444;">&#9888; Minimal Analysis — LLM Unavailable</div>
+    <p style="margin-top: 8px; line-height: 1.6;">LLM analysis failed and no behavioral patterns were detected from static analysis. This report contains only <strong>file metadata, YARA matches, and static indicators</strong>. No TTPs, capabilities, or category predictions are available. Consider re-analyzing when the LLM service is available.</p>
+</div>
+{% elif report.analysis_confidence == "limited" and not report.ghidra_analysis.available %}
+<div class="card" style="border: 1px solid #eab308; background: rgba(234, 179, 8, 0.08);">
+    <div style="font-size: 16px; font-weight: 700; color: #eab308;">&#9888; Limited Analysis — No Decompiled Code</div>
+    <p style="margin-top: 8px; line-height: 1.6;">Ghidra decompilation was not available for this sample. TTPs shown below are <strong>inferred from the static import table only</strong>, not from confirmed code behavior. Confidence levels may be overstated — treat assessments as preliminary.</p>
+</div>
+{% endif %}
+
+<div class="grid grid-4 mb-16">
+    <div class="stat-card accent">
+        <div class="stat-value">{{ report.family_match_confidence }}</div>
+        <div class="stat-label">Family Match</div>
+    </div>
+    <div class="stat-card {% if report.is_benign %}green{% else %}green{% endif %}">
+        <div class="stat-value">{% if report.is_benign %}Benign{% else %}{{ report.ttps|length }}{% endif %}</div>
+        <div class="stat-label">{% if report.is_benign %}Status{% else %}TTPs Detected{% endif %}</div>
+    </div>
+    <div class="stat-card yellow">
+        <div class="stat-value">{{ report.obfuscation_detected }}</div>
+        <div class="stat-label">Obfuscation</div>
+    </div>
+    <div class="stat-card {% if report.ghidra_analysis.available %}cyan{% else %}yellow{% endif %}">
+        <div class="stat-value">{% if report.ghidra_analysis.available %}{{ report.obfuscation_details.total_functions|default('N/A') }}{% else %}N/A{% endif %}</div>
+        <div class="stat-label">Ghidra Functions</div>
+    </div>
+</div>
+
+<div class="tab-bar">
+    <div class="tab active" onclick="switchTab('overview')">Overview</div>
+    <div class="tab" onclick="switchTab('ttps')">TTPs &amp; Kill Chain</div>
+    <div class="tab" onclick="switchTab('iocs')">IOCs</div>
+    <div class="tab" onclick="switchTab('pe')">Binary Analysis</div>
+    <div class="tab" onclick="switchTab('yara')">YARA</div>
+    <div class="tab" onclick="switchTab('llm')">LLM Assessment</div>
+    {% if report.ghidra_analysis.available %}
+    <div class="tab" onclick="switchTab('graph')">Function Graph</div>
+    {% endif %}
+    <div class="tab" onclick="switchTab('indicators')">Indicators</div>
+</div>
+
+<div id="tab-overview" class="tab-content active">
+    <div class="card" id="card-family">
+        <div class="card-title collapsible" onclick="toggleCollapse('card-family')">Malware Family Identification <span class="collapse-icon">&#9660;</span></div>
+        <div class="collapse-body">
+            <table>
+                {% if report.malware_category and report.malware_category != 'Unknown' %}
+                <tr><td style="width:200px;color:var(--text-muted)">malware_category</td><td><strong>{{ report.malware_category }}</strong></td></tr>
+                {% endif %}
+                <tr><td style="width:200px;color:var(--text-muted)">malware_family</td><td><strong>{{ report.malware_family }}</strong></td></tr>
+                <tr><td style="color:var(--text-muted)">family_match_confidence</td><td>{{ report.family_match_confidence }}</td></tr>
+                <tr><td style="color:var(--text-muted)">family_description</td><td>{{ report.family_description }}</td></tr>
+            </table>
+        </div>
+    </div>
+
+    <div class="card" id="card-summary">
+        <div class="card-title collapsible" onclick="toggleCollapse('card-summary')">Executive Summary <span class="collapse-icon">&#9660;</span></div>
+        <div class="collapse-body">
+            <p style="line-height:1.7">{{ report.executive_summary }}</p>
+            {% if report.reasoning and not report.llm_analysis %}
+            <div class="mt-16">
+                <details>
+                    <summary style="cursor:pointer; font-weight:600; color:var(--text-muted); user-select:none;">Assessment Methodology (static fallback)</summary>
+                    <div class="mt-8" style="line-height:1.7; padding:12px; background:var(--bg-secondary); border-radius:6px; white-space:pre-wrap; font-size:13px;">{{ report.reasoning }}</div>
+                </details>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="grid grid-2">
+        <div class="card" id="card-obfuscation">
+            <div class="card-title collapsible" onclick="toggleCollapse('card-obfuscation')">Obfuscation Details <span class="collapse-icon">&#9660;</span></div>
+            <div class="collapse-body">
+                <table>
+                    <tr><td style="width:180px;color:var(--text-muted)">obfuscation_detected</td><td>{{ report.obfuscation_detected }}</td></tr>
+                    <tr><td style="color:var(--text-muted)">packed_functions</td><td>{{ report.obfuscation_details.packed_functions }}</td></tr>
+                    <tr><td style="color:var(--text-muted)">readable_functions</td><td>{{ report.obfuscation_details.readable_functions }}</td></tr>
+                    <tr><td style="color:var(--text-muted)">total_functions</td><td>{{ report.obfuscation_details.total_functions }}</td></tr>
+                    <tr><td style="color:var(--text-muted)">obfuscation_ratio</td><td>{{ report.obfuscation_details.obfuscation_ratio }}</td></tr>
+                </table>
+            </div>
+        </div>
+        <div class="card" id="card-fileinfo">
+            <div class="card-title collapsible" onclick="toggleCollapse('card-fileinfo')">File Information <span class="collapse-icon">&#9660;</span></div>
+            <div class="collapse-body">
+                <table>
+                    <tr>
+                        <td style="width:140px;color:var(--text-muted)">SHA256</td>
+                        <td class="mono text-xs">{{ report.file_information.hashes.sha256 }}</td>
+                        <td style="width:30px;"><button class="copy-btn" onclick="copyText('{{ report.file_information.hashes.sha256 }}', this)" title="Copy">&#128203;</button></td>
+                    </tr>
+                    <tr>
+                        <td style="color:var(--text-muted)">MD5</td>
+                        <td class="mono text-xs">{{ report.file_information.hashes.md5 }}</td>
+                        <td><button class="copy-btn" onclick="copyText('{{ report.file_information.hashes.md5 }}', this)" title="Copy">&#128203;</button></td>
+                    </tr>
+                    <tr>
+                        <td style="color:var(--text-muted)">SHA1</td>
+                        <td class="mono text-xs">{{ report.file_information.hashes.sha1 }}</td>
+                        <td><button class="copy-btn" onclick="copyText('{{ report.file_information.hashes.sha1 }}', this)" title="Copy">&#128203;</button></td>
+                    </tr>
+                    <tr><td style="color:var(--text-muted)">Size</td><td>{{ report.file_information.file_size }}</td><td></td></tr>
+                    <tr><td style="color:var(--text-muted)">Type</td><td>{{ report.file_information.file_type }}</td><td></td></tr>
+                    <tr><td style="color:var(--text-muted)">Entropy</td><td>{{ report.file_information.entropy }}{% if report.file_information.high_entropy %} <span class="badge badge-red">HIGH</span>{% endif %}</td><td></td></tr>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    {% if report.ghidra_analysis %}
+    <div class="card" id="card-ghidra">
+        <div class="card-title collapsible" onclick="toggleCollapse('card-ghidra')">Ghidra Analysis <span class="collapse-icon">&#9660;</span></div>
+        <div class="collapse-body">
+            {% if report.ghidra_analysis.available %}
+            <table>
+                <tr><td style="width:200px;color:var(--text-muted)">status</td><td><span class="badge badge-green">Available</span></td></tr>
+                <tr><td style="color:var(--text-muted)">functions_decompiled</td><td>{{ report.obfuscation_details.total_functions|default('N/A') }}</td></tr>
+                <tr><td style="color:var(--text-muted)">packed_functions</td><td>{{ report.obfuscation_details.packed_functions|default('N/A') }}</td></tr>
+                <tr><td style="color:var(--text-muted)">obfuscation_ratio</td><td>{{ report.obfuscation_details.obfuscation_ratio|default('N/A') }}</td></tr>
+            </table>
+            {% else %}
+            <div style="padding:16px; text-align:center; color:var(--text-muted);">
+                <p>Ghidra decompilation was not available for this sample.</p>
+                <p class="text-sm">Install Ghidra and set <code>GHIDRA_INSTALL_DIR</code> to enable deep function analysis.</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<div id="tab-ttps" class="tab-content">
+    {% if not report.is_benign %}
+    <div class="card" id="card-ttps">
+        <div class="card-title collapsible" onclick="toggleCollapse('card-ttps')">MITRE ATT&amp;CK TTPs ({{ report.ttps|length }} detected) <span class="collapse-icon">&#9660;</span></div>
+        <div class="collapse-body">
+            {% for ttp in report.ttps %}
+            <div class="ttp-item {{ ttp.confidence|lower }}">
+                <div class="ttp-header">
+                    <span class="ttp-id">{{ ttp.ttp_id }}</span>
+                    <span class="ttp-name">{{ ttp.ttp_name }}</span>
+                    <span class="badge badge-{{ 'red' if ttp.confidence == 'High' else ('yellow' if ttp.confidence == 'Medium' else 'blue') }}">{{ ttp.confidence }}</span>
+                </div>
+                {% if ttp.evidence %}
+                <div class="ttp-evidence">
+                    {% if ttp.evidence is string %}
+                    <div>{{ ttp.evidence }}</div>
+                    {% elif ttp.evidence is iterable %}
+                    {% for ev in ttp.evidence %}
+                    <div>&bull; {{ ev }}</div>
+                    {% endfor %}
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% if not report.is_benign and report.kill_chain_analysis %}
+    <div class="card" id="card-killchain">
+        <div class="card-title collapsible" onclick="toggleCollapse('card-killchain')">Kill Chain Analysis <span class="collapse-icon">&#9660;</span></div>
+        <div class="collapse-body">
+            {% for phase_key, info in report.kill_chain_analysis.items() %}
+            <div class="kill-chain-phase">
+                <div class="phase-num">{{ phase_key.split('_')[0] }}</div>
+                <div class="phase-content">
+                    <div class="phase-name">{{ phase_key.split('_', 1)[1].replace('_', ' ') if '_' in phase_key else phase_key }}</div>
+                    <div class="phase-technique">{{ info.technique }}</div>
+                    <div class="phase-evidence">{{ info.evidence }}</div>
+                    <span class="badge badge-{{ 'green' if info.confidence == 'High' else ('yellow' if info.confidence == 'Medium' else 'blue') }} mt-8">{{ info.confidence }}</span>
+                </div>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<div id="tab-iocs" class="tab-content">
+    {% if not report.is_benign and report.iocs_and_artifacts %}
+    <div class="card" id="card-iocs">
+        <div class="card-title collapsible" onclick="toggleCollapse('card-iocs')">IOCs and Artifacts <span class="collapse-icon">&#9660;</span></div>
+        <div class="collapse-body">
+            {% if report.iocs_and_artifacts.registry_operations %}
+            <div class="mb-16">
+                <strong style="font-size:13px">registry_operations:</strong>
+                <div class="mt-8">
+                    {% for r in report.iocs_and_artifacts.registry_operations %}
+                    <span class="tag">{{ r }} <button class="copy-btn-inline" onclick="copyText('{{ r }}', this)">&#128203;</button></span>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+
+            {% if report.iocs_and_artifacts.command_keys_identified %}
+            <div class="mb-16">
+                <strong style="font-size:13px">command_keys_identified:</strong>
+                <div class="mt-8">
+                    {% for k in report.iocs_and_artifacts.command_keys_identified %}
+                    <span class="tag">{{ k }} <button class="copy-btn-inline" onclick="copyText('{{ k }}', this)">&#128203;</button></span>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+
+            {% if report.iocs_and_artifacts.persistence_mechanism %}
+            <div class="mb-16">
+                <strong style="font-size:13px">persistence_mechanism:</strong>
+                <span style="margin-left:8px">{{ report.iocs_and_artifacts.persistence_mechanism }}</span>
+            </div>
+            {% endif %}
+
+            {% if report.iocs_and_artifacts.privilege_escalation_apis %}
+            <div class="mb-16">
+                <strong style="font-size:13px">privilege_escalation_apis:</strong>
+                <div class="mt-8">
+                    {% for a in report.iocs_and_artifacts.privilege_escalation_apis %}
+                    <span class="tag">{{ a }} <button class="copy-btn-inline" onclick="copyText('{{ a }}', this)">&#128203;</button></span>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+
+            {% if report.iocs_and_artifacts.anti_forensic_capabilities %}
+            <div class="mb-16">
+                <strong style="font-size:13px">anti_forensic_capabilities:</strong>
+                <div class="mt-8">
+                    {% for a in report.iocs_and_artifacts.anti_forensic_capabilities %}
+                    <span class="tag">{{ a }}</span>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+
+            {% if report.iocs_and_artifacts.urls %}
+            <div class="mb-16">
+                <strong style="font-size:13px">urls:</strong>
+                <div class="mt-8">
+                    {% for u in report.iocs_and_artifacts.urls %}
+                    <span class="tag" style="background:var(--red-bg);color:var(--red)">{{ u }} <button class="copy-btn-inline" onclick="copyText('{{ u }}', this)">&#128203;</button></span>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+
+            {% if report.iocs_and_artifacts.ips %}
+            <div class="mb-16">
+                <strong style="font-size:13px">ips:</strong>
+                <div class="mt-8">
+                    {% for ip in report.iocs_and_artifacts.ips %}
+                    <span class="tag" style="background:var(--red-bg);color:var(--red)">{{ ip }} <button class="copy-btn-inline" onclick="copyText('{{ ip }}', this)">&#128203;</button></span>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+
+    {% if report.suspicious_strings %}
+    <div class="card" id="card-suspicious-strings">
+        <div class="card-title collapsible" onclick="toggleCollapse('card-suspicious-strings')">Suspicious Strings <span class="collapse-icon">&#9660;</span></div>
+        <div class="collapse-body">
+            {% for s in report.suspicious_strings %}
+            <div class="mb-8" style="padding:8px 12px; background:var(--bg-secondary); border-radius:6px;">
+                <span class="badge badge-{{ 'red' if s.type == 'command' else ('yellow' if s.type in ['url','registry'] else 'blue') }}" style="min-width:60px;text-align:center">{{ s.type|upper }}</span>
+                <span class="mono text-xs" style="margin-left:8px">{{ s.value }}</span>
+                <button class="copy-btn-inline" onclick="copyText('{{ s.value }}', this)">&#128203;</button>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<div id="tab-pe" class="tab-content">
+    {% set bin = report.binary_analysis or report.pe_analysis %}
+    {% if bin and bin.binary_type and bin.binary_type != 'unknown' %}
+    <div class="card" id="card-pe">
+        <div class="card-title collapsible" onclick="toggleCollapse('card-pe')">{{ bin.binary_type }} Analysis <span class="collapse-icon">&#9660;</span></div>
+        <div class="collapse-body">
+            <div class="grid grid-2 mb-16">
+                <table>
+                    {% if bin.binary_type == 'PE' %}
+                    <tr><td style="width:140px;color:var(--text-muted)">imphash</td><td class="mono text-xs">{{ bin.imphash }}</td></tr>
+                    <tr><td style="color:var(--text-muted)">entry_point</td><td class="mono">{{ bin.entry_point }}</td></tr>
+                    <tr><td style="color:var(--text-muted)">image_base</td><td class="mono">{{ bin.image_base }}</td></tr>
+                    {% else %}
+                    <tr><td style="width:140px;color:var(--text-muted)">entry_point</td><td class="mono">{{ bin.entry_point }}</td></tr>
+                    <tr><td style="color:var(--text-muted)">machine</td><td class="mono">{{ bin.machine }}</td></tr>
+                    {% if bin.binary_type == 'ELF' %}
+                    <tr><td style="color:var(--text-muted)">elf_type</td><td class="mono">{{ bin.elf_type }}</td></tr>
+                    {% elif bin.binary_type == 'Mach-O' %}
+                    <tr><td style="color:var(--text-muted)">macho_type</td><td class="mono">{{ bin.macho_type }}</td></tr>
+                    {% endif %}
+                    {% endif %}
+                </table>
+                <table>
+                    <tr><td style="width:140px;color:var(--text-muted)">sections</td><td>{{ bin.sections_count }}</td></tr>
+                    {% if bin.binary_type == 'PE' %}
+                    <tr><td style="color:var(--text-muted)">is_dll</td><td>{{ bin.is_dll }}</td></tr>
+                    {% endif %}
+                    <tr><td style="color:var(--text-muted)">is_64bit</td><td>{{ bin.is_64bit }}</td></tr>
+                    {% if bin.binary_type != 'PE' %}
+                    <tr><td style="color:var(--text-muted)">is_stripped</td><td>{{ bin.is_stripped }}</td></tr>
+                    {% endif %}
+                </table>
+            </div>
+            {% if bin.libraries %}
+            <div class="mb-16">
+                <strong class="text-sm">Linked Libraries:</strong>
+                {% for lib in bin.libraries %}
+                <span class="tag">{{ lib }}</span>
+                {% endfor %}
+            </div>
+            {% endif %}
+            {% if bin.sections %}
+            <div class="card-title">Section Entropy</div>
+            <table>
+                <thead><tr><th>Name</th><th style="width:50%">Entropy</th><th>Status</th></tr></thead>
+                <tbody>
+                    {% for sec in bin.sections %}
+                    <tr>
+                        <td class="mono">{{ sec.name }}</td>
+                        <td>
+                            <div class="entropy-bar-container">
+                                <div class="entropy-bar-fill {% if sec.entropy >= 7.0 %}high{% endif %}" style="width:{{ (sec.entropy / 8.0 * 100)|round(1) }}%"></div>
+                                <span class="entropy-bar-label">{{ "%.2f"|format(sec.entropy) }}</span>
+                            </div>
+                        </td>
+                        <td>{% if sec.suspicious %}<span class="badge badge-red">HIGH</span>{% else %}<span class="text-muted">Normal</span>{% endif %}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% endif %}
+
+            {% if bin.imports %}
+            <hr class="section-divider">
+            <div class="card-title">Imports</div>
+            {% for dll, apis in bin.imports.items() %}
+            <div class="mb-8">
+                <strong class="text-sm">{{ dll }}</strong>
+                <div class="mt-8">
+                    {% for api in apis %}
+                    <span class="tag">{{ api }}</span>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endfor %}
+            {% endif %}
+        </div>
+    </div>
+    {% else %}
+    <div class="card">
+        <div style="text-align:center; padding:40px; color:var(--text-muted);">
+            <p>No supported binary format detected.</p>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<div id="tab-yara" class="tab-content">
+    {% if report.yara_scan and report.yara_scan.matches %}
+    <div class="card" id="card-yara">
+        <div class="card-title collapsible" onclick="toggleCollapse('card-yara')">YARA Rule Matches ({{ report.yara_scan.matches|length }}) <span class="collapse-icon">&#9660;</span></div>
+        <div class="collapse-body">
+            {% for m in report.yara_scan.matches %}
+            <div class="mb-8" style="padding:10px; background:var(--bg-secondary); border-radius:8px;">
+                <div class="flex-between">
+                    <strong>{{ m.rule }}</strong>
+                    {% if m.meta.severity %}<span class="badge badge-{{ 'red' if m.meta.severity in ['critical','high'] else 'yellow' }}">{{ m.meta.severity }}</span>{% endif %}
+                </div>
+                {% if m.meta.description %}<div class="text-muted text-sm mt-8">{{ m.meta.description }}</div>{% endif %}
+                {% if m.tags %}<div class="mt-8">{% for t in m.tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>{% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% else %}
+    <div class="card">
+        <div style="text-align:center; padding:40px; color:var(--text-muted);">
+            <p>No YARA rule matches.</p>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<div id="tab-llm" class="tab-content">
+    {% if report.llm_analysis %}
+    <div class="card" id="card-llm">
+        <div class="card-title collapsible" onclick="toggleCollapse('card-llm')">LLM Threat Assessment {% if report.llm_model %}({{ report.llm_model }}){% endif %} <span class="collapse-icon">&#9660;</span></div>
+        <div class="collapse-body">
+            <table>
+                {% if report.llm_analysis.malware_category %}
+                <tr><td style="width:180px;color:var(--text-muted)">malware_category</td><td><strong>{{ report.llm_analysis.malware_category }}</strong></td></tr>
+                {% endif %}
+                <tr><td style="width:180px;color:var(--text-muted)">malware_family</td><td>{{ report.llm_analysis.malware_family }}</td></tr>
+                <tr><td style="color:var(--text-muted)">obfuscation_detected</td><td>{{ report.llm_analysis.obfuscation_detected }}</td></tr>
+            </table>
+            <div class="mt-16"><strong>Summary:</strong> <p class="mt-8" style="line-height:1.7">{{ report.llm_analysis.executive_summary }}</p></div>
+            {% if report.llm_analysis.reasoning %}
+            <div class="mt-16">
+                <details>
+                    <summary style="cursor:pointer; font-weight:600; color:var(--text-muted); user-select:none;">Analysis Reasoning (LLM chain of thought)</summary>
+                    <div class="mt-8" style="line-height:1.7; padding:12px; background:var(--bg-secondary); border-radius:6px; white-space:pre-wrap; font-size:13px;">{{ report.llm_analysis.reasoning }}</div>
+                </details>
+            </div>
+            {% endif %}
+            {% if not report.is_benign and report.llm_analysis.ttps %}
+            <div class="mt-16"><strong>LLM-Mapped TTPs:</strong></div>
+            {% for ttp in report.llm_analysis.ttps %}
+            <div class="ttp-item {{ ttp.confidence|lower }} mt-8">
+                <div class="ttp-header">
+                    <span class="ttp-id">{{ ttp.ttp_id }}</span>
+                    <span class="ttp-name">{{ ttp.ttp_name }}</span>
+                    <span class="badge badge-{{ 'red' if ttp.confidence == 'High' else ('yellow' if ttp.confidence == 'Medium' else 'blue') }}">{{ ttp.confidence }}</span>
+                </div>
+                {% if ttp.evidence %}
+                <div class="ttp-evidence">
+                    {% if ttp.evidence is string %}
+                    <div>{{ ttp.evidence }}</div>
+                    {% elif ttp.evidence is iterable %}
+                    {% for ev in ttp.evidence %}
+                    <div>&bull; {{ ev }}</div>
+                    {% endfor %}
+                    {% endif %}
+                </div>
+                {% endif %}
+            </div>
+            {% endfor %}
+            {% endif %}
+            {% if not report.is_benign and report.llm_analysis.capabilities %}
+            <div class="mt-16"><strong>Capabilities:</strong></div>
+            <div class="mt-8">{% for c in report.llm_analysis.capabilities %}<span class="tag">{{ c }}</span>{% endfor %}</div>
+            {% endif %}
+            {% if report.llm_analysis.recommendations %}
+            <div class="mt-16"><strong>Recommendations:</strong> <p class="mt-8" style="line-height:1.7">{{ report.llm_analysis.recommendations }}</p></div>
+            {% endif %}
+        </div>
+    </div>
+    {% else %}
+    <div class="card">
+        <div style="text-align:center; padding:40px; color:var(--text-muted);">
+            <p>LLM analysis was not performed for this sample.</p>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+{% if report.ghidra_analysis.available %}
+<div id="tab-graph" class="tab-content">
+    <div class="card">
+        <div class="flex-between mb-16">
+            <div class="card-title" style="margin-bottom:0">Function Call Graph</div>
+            <div class="flex gap-8">
+                <input type="text" id="graphSearch" class="input-field" style="width:180px; font-size:12px;" placeholder="Search functions..." oninput="searchGraphNodes(this.value)">
+                <button class="btn btn-secondary btn-sm" id="graphFullscreenBtn" onclick="toggleGraphFullscreen()">Fullscreen</button>
+            </div>
+        </div>
+        <div id="graph-stats" class="text-muted text-sm mb-16"></div>
+        <div style="margin-bottom:12px; padding:10px 14px; background:var(--yellow-bg); border:1px solid var(--yellow); border-radius:6px; color:var(--yellow); font-size:13px;"><strong>Static Analysis Only:</strong> This graph shows statically reconstructed call relationships from decompiled code. 
+            For deep behavioral analysis (runtime API traces, dynamic resolution, obfuscated calls), use dynamic analysis (sandbox execution).</div>
+        <div id="graph-warning" style="display:none; margin-bottom:12px; padding:10px; background:var(--yellow-bg); border-radius:6px; color:var(--yellow); font-size:13px;">
+            Large graph detected — physics simulation may take a few seconds to stabilize.
+        </div>
+        <div id="graph-container" style="height:500px; border:1px solid var(--border); border-radius:8px; background:var(--bg-primary);"></div>
+        <button id="graphExitFullscreenBtn" class="btn btn-secondary btn-sm" style="display:none; position:fixed; top:16px; right:16px; z-index:1001;" onclick="toggleGraphFullscreen()">&#10006; Exit Fullscreen</button>
+        <div id="graph-node-detail" style="display:none; margin-top:16px;">
+            <div class="card-title">{{ '\\' }}<span id="graph-node-name"></span></div>
+            <pre id="graph-node-code" class="yara-code" style="max-height:300px;"></pre>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<div id="tab-indicators" class="tab-content">
+    {% if report.static_indicators %}
+    <div class="card" id="card-indicators">
+        <div class="card-title collapsible" onclick="toggleCollapse('card-indicators')">Static Indicators <span class="collapse-icon">&#9660;</span></div>
+        <div class="collapse-body">
+            {% for ind in report.static_indicators %}
+            <div class="mb-8" style="padding:8px 12px; background:var(--bg-secondary); border-radius:6px;">
+                <span class="badge badge-{{ 'red' if ind.severity in ['critical','high'] else ('yellow' if ind.severity == 'medium' else 'blue') }}" style="min-width:50px;text-align:center">{{ ind.severity|upper }}</span>
+                <span style="margin-left:8px; font-size:13px;">{{ ind.detail }}</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% else %}
+    <div class="card">
+        <div style="text-align:center; padding:40px; color:var(--text-muted);">
+            <p>No static indicators detected.</p>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+<div id="chat-toggle" onclick="toggleChat()" title="Chat about this report">
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+</div>
+
+<div id="chat-panel" class="chat-panel hidden">
+    <div class="chat-header">
+        <span>Ask about this report</span>
+        <div class="chat-header-actions">
+            <button onclick="clearChat()" class="chat-clear-btn" title="Clear history">Clear</button>
+            <button onclick="toggleMaximize()" class="chat-max-btn" title="Maximize" id="maxBtn">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/></svg>
+            </button>
+            <button onclick="toggleChat()" class="chat-close-btn">&times;</button>
+        </div>
+    </div>
+    <div id="chat-messages" class="chat-messages"></div>
+    <div class="chat-input-area">
+        <input type="text" id="chat-input" class="chat-input" placeholder="Ask about this malware..." maxlength="2000" onkeydown="if(event.key==='Enter')sendChat()" />
+        <button onclick="sendChat()" class="chat-send-btn" id="chat-send">Send</button>
+    </div>
+</div>
+
+<style>
+    .ttp-item {
+        padding: 12px 16px;
+        margin-bottom: 8px;
+        border-radius: 8px;
+        border-left: 3px solid var(--border);
+        background: var(--bg-secondary);
+    }
+    .ttp-item.high { border-left-color: #ef4444; }
+    .ttp-item.medium { border-left-color: #eab308; }
+    .ttp-item.low { border-left-color: #3b82f6; }
+    .ttp-header {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+    .ttp-id {
+        font-family: monospace;
+        font-weight: 700;
+        font-size: 13px;
+        color: var(--accent);
+        min-width: 80px;
+    }
+    .ttp-name {
+        font-weight: 600;
+        font-size: 13px;
+    }
+    .ttp-evidence {
+        margin-top: 6px;
+        padding-left: 12px;
+        font-size: 12px;
+        color: var(--text-muted);
+        line-height: 1.6;
+    }
+    .ttp-evidence div { margin-bottom: 2px; }
+
+    .collapsible { cursor: pointer; user-select: none; }
+    .collapsible:hover { color: var(--accent); }
+    .collapse-icon { float: right; font-size: 11px; opacity: 0.6; }
+    .collapse-body.collapsed { display: none; }
+
+    .copy-btn {
+        background: none; border: none; color: var(--text-muted);
+        cursor: pointer; font-size: 12px; padding: 2px 4px; border-radius: 3px;
+    }
+    .copy-btn:hover { color: var(--accent); }
+    .copy-btn.copied { color: var(--green); }
+    .copy-btn-inline {
+        background: none; border: none; color: inherit; cursor: pointer;
+        font-size: 10px; padding: 0 2px; opacity: 0.6;
+    }
+    .copy-btn-inline:hover { opacity: 1; }
+    .copy-btn-inline.copied { color: var(--green); opacity: 1; }
+
+    .entropy-bar-container {
+        position: relative; height: 22px; background: var(--bg-hover);
+        border-radius: 4px; overflow: hidden;
+    }
+    .entropy-bar-fill {
+        height: 100%; background: var(--green); border-radius: 4px;
+        transition: width 0.3s;
+    }
+    .entropy-bar-fill.high { background: var(--red); }
+    .entropy-bar-label {
+        position: absolute; top: 2px; left: 8px; font-size: 11px;
+        font-family: monospace; color: var(--text-primary); z-index: 1;
+    }
+
+    #chat-toggle {
+        position: fixed;
+        bottom: 24px;
+        right: 24px;
+        width: 52px;
+        height: 52px;
+        background: var(--accent);
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        color: white;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        z-index: 200;
+        transition: transform 0.15s;
+    }
+    #chat-toggle:hover { transform: scale(1.08); }
+    .chat-panel {
+        position: fixed;
+        bottom: 90px;
+        right: 24px;
+        width: 400px;
+        height: 500px;
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        display: flex;
+        flex-direction: column;
+        z-index: 201;
+        box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    }
+    .chat-panel.hidden { display: none; }
+    .chat-panel.maximized {
+        top: 24px;
+        right: 24px;
+        bottom: 24px;
+        left: 264px;
+        width: auto;
+        height: auto;
+    }
+    .chat-max-btn {
+        background: none;
+        border: none;
+        color: var(--text-muted);
+        cursor: pointer;
+        padding: 2px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .chat-max-btn:hover { color: var(--text-primary); }
+    .chat-header {
+        padding: 14px 18px;
+        border-bottom: 1px solid var(--border);
+        font-size: 14px;
+        font-weight: 600;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+    .chat-header-actions { display: flex; gap: 8px; align-items: center; }
+    .chat-clear-btn {
+        background: none;
+        border: 1px solid var(--border);
+        color: var(--text-muted);
+        font-size: 11px;
+        padding: 2px 8px;
+        border-radius: 4px;
+        cursor: pointer;
+    }
+    .chat-clear-btn:hover { color: var(--text-primary); border-color: var(--text-muted); }
+    .chat-close-btn {
+        background: none;
+        border: none;
+        color: var(--text-muted);
+        font-size: 20px;
+        cursor: pointer;
+        padding: 0 4px;
+    }
+    .chat-close-btn:hover { color: var(--text-primary); }
+    .chat-messages {
+        flex: 1;
+        overflow-y: auto;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    .chat-msg {
+        max-width: 85%;
+        padding: 10px 14px;
+        border-radius: 12px;
+        font-size: 13px;
+        line-height: 1.5;
+        word-wrap: break-word;
+    }
+    .chat-msg.user {
+        background: var(--accent);
+        color: white;
+        align-self: flex-end;
+        border-bottom-right-radius: 4px;
+    }
+    .chat-msg.assistant {
+        background: var(--bg-secondary);
+        color: var(--text-primary);
+        align-self: flex-start;
+        border-bottom-left-radius: 4px;
+    }
+    .chat-msg.error {
+        background: var(--red-bg);
+        color: var(--red);
+        align-self: center;
+        font-size: 12px;
+    }
+    .chat-msg.typing {
+        background: var(--bg-secondary);
+        color: var(--text-muted);
+        align-self: flex-start;
+        font-style: italic;
+    }
+    .chat-input-area {
+        padding: 12px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        gap: 8px;
+    }
+    .chat-input {
+        flex: 1;
+        padding: 8px 12px;
+        background: var(--bg-primary);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        color: var(--text-primary);
+        font-size: 13px;
+        outline: none;
+    }
+    .chat-input:focus { border-color: var(--accent); }
+    .chat-send-btn {
+        padding: 8px 16px;
+        background: var(--accent);
+        color: white;
+        border: none;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .chat-send-btn:hover { background: var(--accent-hover); }
+    .chat-send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .chat-suggestions {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        margin-top: 4px;
+    }
+    .chat-suggestion-chip {
+        padding: 8px 12px;
+        background: var(--bg-secondary);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        font-size: 12px;
+        color: var(--text-primary);
+        cursor: pointer;
+        transition: all 0.15s;
+        line-height: 1.4;
+    }
+    .chat-suggestion-chip:hover {
+        background: var(--accent);
+        color: white;
+        border-color: var(--accent);
+    }
+    .suggestion-icon {
+        font-size: 14px;
+        margin-right: 4px;
+    }
+
+    #graph-container.fullscreen {
+        position: fixed; top: 0; left: 240px; right: 0; bottom: 0;
+        z-index: 999; height: auto !important; border-radius: 0; border: none;
+    }
+</style>
+
+{% if report.ghidra_analysis.available %}
+<script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+{% endif %}
+
+<script>
+    const reportFilename = "{{ filename }}";
+    let chatOpen = false;
+    let chatBusy = false;
+
+    function switchTab(tabName) {
+        document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+        document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+        document.getElementById('tab-' + tabName).classList.add('active');
+        event.target.classList.add('active');
+    }
+
+    function toggleCollapse(cardId) {
+        var card = document.getElementById(cardId);
+        if (!card) return;
+        var body = card.querySelector('.collapse-body');
+        var icon = card.querySelector('.collapse-icon');
+        if (!body) return;
+        body.classList.toggle('collapsed');
+        if (icon) icon.innerHTML = body.classList.contains('collapsed') ? '&#9654;' : '&#9660;';
+    }
+
+    function copyText(text, btn) {
+        navigator.clipboard.writeText(text).then(function() {
+            var orig = btn.innerHTML;
+            btn.innerHTML = '&#10003;';
+            btn.classList.add('copied');
+            setTimeout(function() {
+                btn.innerHTML = orig;
+                btn.classList.remove('copied');
+            }, 2000);
+        });
+    }
+
+    function toggleChat() {
+        const panel = document.getElementById('chat-panel');
+        chatOpen = !chatOpen;
+        panel.classList.toggle('hidden', !chatOpen);
+        if (chatOpen) {
+            document.getElementById('chat-input').focus();
+            if (document.getElementById('chat-messages').children.length === 0) {
+                appendMsg('assistant', 'Hi! I can answer questions about this malware report. Click a suggestion below or type your own question:');
+                renderSuggestions();
+            }
+        }
+    }
+
+    function toggleMaximize() {
+        const panel = document.getElementById('chat-panel');
+        const btn = document.getElementById('maxBtn');
+        panel.classList.toggle('maximized');
+        const isMax = panel.classList.contains('maximized');
+        btn.title = isMax ? 'Restore' : 'Maximize';
+        btn.innerHTML = isMax
+            ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3v3a2 2 0 0 1-2 2H3m21 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>'
+            : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3m13-5v3a2 2 0 0 1-2 2h-3"/></svg>';
+    }
+
+    const suggestedQuestions = [
+        {% if report.is_benign %}
+        {q: "Why is this file considered benign?", icon: "\u2705"},
+        {% else %}
+        {% if report.malware_family and report.malware_family != 'Unknown' %}
+        {q: "Tell me about the {{ report.malware_family }} malware family", icon: "\u{1F50D}"},
+        {% endif %}
+        {% if report.ttps %}
+        {q: "Explain the {{ report.ttps|length }} detected TTPs", icon: "\u{1F3AF}"},
+        {% endif %}
+        {% if report.is_packed %}
+        {q: "How is this binary packed? Can it be unpacked?", icon: "\u{1F4E6}"},
+        {% endif %}
+        {% if report.obfuscation_detected and report.obfuscation_detected != 'No' %}
+        {q: "What obfuscation techniques are being used?", icon: "\u{1F512}"},
+        {% endif %}
+        {% if report.iocs_and_artifacts and report.iocs_and_artifacts.urls %}
+        {q: "What URLs and network IOCs were found?", icon: "\u{1F310}"},
+        {% elif report.iocs_and_artifacts and report.iocs_and_artifacts.ips %}
+        {q: "What IP addresses were identified?", icon: "\u{1F310}"},
+        {% elif report.iocs_and_artifacts %}
+        {q: "What IOCs and artifacts were found?", icon: "\u{1F4CB}"},
+        {% endif %}
+        {% if report.yara_scan and report.yara_scan.matches %}
+        {q: "What YARA rules matched this sample?", icon: "\u{1F9EA}"},
+        {q: "List all critical YARA detections", icon: "\u{1F525}"},
+        {q: "What YARA detection families are available?", icon: "\u{1F4CB}"},
+        {% endif %}
+        {% if (report.binary_analysis or report.pe_analysis) and (report.binary_analysis or report.pe_analysis).imports %}
+        {q: "What suspicious imports does this binary have?", icon: "\u{1F4E5}"},
+        {% endif %}
+        {% if report.llm_analysis %}
+        {q: "Summarize the LLM threat assessment", icon: "\u{1F9E0}"},
+        {% endif %}
+        {q: "How can I defend against this threat?", icon: "\u{1F6E1}"},
+        {% endif %}
+    ];
+
+    function renderSuggestions() {
+        if (!suggestedQuestions.length) return;
+        const container = document.getElementById('chat-messages');
+        const wrapper = document.createElement('div');
+        wrapper.className = 'chat-suggestions';
+        suggestedQuestions.forEach(function(s) {
+            const chip = document.createElement('div');
+            chip.className = 'chat-suggestion-chip';
+            chip.innerHTML = '<span class="suggestion-icon">' + s.icon + '</span> ' + s.q;
+            chip.onclick = function() {
+                wrapper.remove();
+                document.getElementById('chat-input').value = s.q;
+                sendChat();
+            };
+            wrapper.appendChild(chip);
+        });
+        container.appendChild(wrapper);
+        container.scrollTop = container.scrollHeight;
+    }
+
+    function appendMsg(role, text) {
+        const container = document.getElementById('chat-messages');
+        const div = document.createElement('div');
+        div.className = 'chat-msg ' + role;
+        div.textContent = text;
+        container.appendChild(div);
+        container.scrollTop = container.scrollHeight;
+    }
+
+    async function sendChat() {
+        if (chatBusy) return;
+        const input = document.getElementById('chat-input');
+        const msg = input.value.trim();
+        if (!msg) return;
+
+        input.value = '';
+        appendMsg('user', msg);
+
+        chatBusy = true;
+        document.getElementById('chat-send').disabled = true;
+
+        const typing = document.createElement('div');
+        typing.className = 'chat-msg typing';
+        typing.textContent = 'Thinking...';
+        typing.id = 'chat-typing';
+        document.getElementById('chat-messages').appendChild(typing);
+
+        try {
+            const resp = await fetch('/api/chat/' + reportFilename, {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({message: msg})
+            });
+            const data = await resp.json();
+
+            const t = document.getElementById('chat-typing');
+            if (t) t.remove();
+
+            if (data.error && !data.response) {
+                appendMsg('error', data.error);
+            } else {
+                appendMsg('assistant', data.response || data.error || 'No response');
+            }
+        } catch (e) {
+            const t = document.getElementById('chat-typing');
+            if (t) t.remove();
+            appendMsg('error', 'Network error: ' + e.message);
+        }
+
+        chatBusy = false;
+        document.getElementById('chat-send').disabled = false;
+        document.getElementById('chat-input').focus();
+    }
+
+    async function clearChat() {
+        try {
+            await fetch('/api/chat/' + reportFilename + '/clear', {method: 'POST'});
+        } catch (e) {}
+        document.getElementById('chat-messages').innerHTML = '';
+        appendMsg('assistant', 'Chat history cleared. Ask me anything about this report.');
+    }
+
+    {% if report.ghidra_analysis.available %}
+    var graphNetwork = null;
+    var graphNodes = null;
+    var graphEdges = null;
+    var allNodeIds = [];
+
+    function initGraph() {
+        fetch('/api/graph/' + reportFilename)
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.error) {
+                    document.getElementById('graph-container').innerHTML = '<div style="text-align:center;padding:40px;color:var(--text-muted);">' + data.error + '</div>';
+                    return;
+                }
+
+                document.getElementById('graph-stats').textContent =
+                    data.stats.node_count + ' nodes | ' + data.stats.edge_count + ' edges';
+
+                if (data.stats.node_count > 500) {
+                    document.getElementById('graph-warning').style.display = 'block';
+                }
+
+                graphNodes = new vis.DataSet(data.nodes.map(function(n) {
+                    var color = '#3b82f6';
+                    if (n.degree > 5) color = '#ef4444';
+                    else if (n.in_degree === 0) color = '#10b981';
+                    return {
+                        id: n.id,
+                        label: n.name,
+                        title: n.name + '\nDegree: ' + n.degree + ' (in: ' + n.in_degree + ', out: ' + n.out_degree + ')',
+                        color: { background: color, border: color },
+                        font: { color: '#ffffff', size: 11 },
+                        size: Math.max(10, Math.min(40, 10 + n.out_degree * 3)),
+                        _origColor: color,
+                    };
+                }));
+
+                graphEdges = new vis.DataSet(data.edges.map(function(e) {
+                    return { from: e.src, to: e.dst, arrows: 'to' };
+                }));
+
+                allNodeIds = data.nodes.map(function(n) { return n.id; });
+
+                var container = document.getElementById('graph-container');
+                var options = {
+                    physics: {
+                        stabilization: { iterations: 200 },
+                        barnesHut: { gravitationalConstant: -2000, springLength: 100 },
+                    },
+                    interaction: { hover: true, tooltipDelay: 100 },
+                    layout: { improvedLayout: data.stats.node_count <= 500 },
+                };
+
+                graphNetwork = new vis.Network(container, { nodes: graphNodes, edges: graphEdges }, options);
+
+                graphNetwork.once('stabilized', function() {
+                    graphNetwork.setOptions({ physics: false });
+                });
+
+                graphNetwork.on('click', function(params) {
+                    if (params.nodes.length > 0) {
+                        fetchGraphNodeDetail(params.nodes[0]);
+                    }
+                });
+            })
+            .catch(function(err) {
+                document.getElementById('graph-container').innerHTML = '<div style="text-align:center;padding:40px;color:var(--red);">Failed to load graph: ' + err.message + '</div>';
+            });
+    }
+
+    function fetchGraphNodeDetail(nodeId) {
+        fetch('/api/graph/' + reportFilename + '/node/' + nodeId)
+            .then(function(r) { return r.json(); })
+            .then(function(data) {
+                if (data.error) return;
+                var detail = document.getElementById('graph-node-detail');
+                document.getElementById('graph-node-name').textContent = data.name;
+                document.getElementById('graph-node-code').textContent = data.code || '(no decompiled code available)';
+                detail.style.display = 'block';
+            })
+            .catch(function() {});
+    }
+
+    function toggleGraphFullscreen() {
+        var container = document.getElementById('graph-container');
+        container.classList.toggle('fullscreen');
+        var btn = document.getElementById('graphFullscreenBtn');
+        btn.textContent = container.classList.contains('fullscreen') ? 'Exit Fullscreen' : 'Fullscreen';
+        var exitBtn = document.getElementById('graphExitFullscreenBtn');
+        exitBtn.style.display = container.classList.contains('fullscreen') ? 'block' : 'none';
+        if (graphNetwork) {
+            setTimeout(function() { graphNetwork.redraw(); graphNetwork.fit(); }, 100);
+        }
+    }
+
+    function searchGraphNodes(query) {
+        if (!graphNodes) return;
+        query = query.toLowerCase();
+        if (!query) {
+            allNodeIds.forEach(function(id) {
+                var node = graphNodes.get(id);
+                if (node) {
+                    graphNodes.update({ id: id, opacity: 1.0, font: { color: '#ffffff', size: 11 } });
+                }
+            });
+            return;
+        }
+        allNodeIds.forEach(function(id) {
+            var node = graphNodes.get(id);
+            if (node) {
+                var match = node.label.toLowerCase().indexOf(query) !== -1;
+                graphNodes.update({
+                    id: id,
+                    opacity: match ? 1.0 : 0.15,
+                    font: { color: match ? '#ffffff' : '#666666', size: match ? 14 : 11 }
+                });
+            }
+        });
+    }
+
+    setTimeout(initGraph, 100);
+    {% endif %}
+</script>
+{% endblock %}

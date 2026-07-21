@@ -1,0 +1,386 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+
+<!-- top bar -->
+<div class="topbar">
+  <div>
+    <h1 class="page-title">Dashboard</h1>
+    
+  </div>
+  <a href="/analyze" class="btn-primary">
+    <i class="ti ti-plus" aria-hidden="true"></i>
+    New analysis
+  </a>
+</div>
+
+<!-- stat cards -->
+<div class="stat-grid">
+
+  <div class="stat-card c-accent">
+    <div class="stat-label">
+      <i class="ti ti-files" aria-hidden="true"></i>
+      Files analyzed
+    </div>
+    <div class="stat-value">{{ total_analyzed }}</div>
+    <div class="stat-hint">All time</div>
+  </div>
+
+  <div class="stat-card c-warning">
+    <div class="stat-label">
+      <i class="ti ti-shield-exclamation" aria-hidden="true"></i>
+      Threats detected
+    </div>
+    {% set threats = reports | rejectattr('is_benign') | list %}
+    <div class="stat-value accent">{{ threats | length }}</div>
+    <div class="stat-hint">Malicious or suspicious</div>
+  </div>
+
+  <div class="stat-card c-success">
+    <div class="stat-label">
+      <i class="ti ti-cpu" aria-hidden="true"></i>
+      Ghidra status
+    </div>
+    {% if ghidra_configured %}
+    <div class="stat-value success">Available</div>
+    <div class="stat-hint">Ready to analyze</div>
+    {% else %}
+    <div class="stat-value danger">Offline</div>
+    <div class="stat-hint">Not configured</div>
+    {% endif %}
+  </div>
+
+</div>
+
+<!-- active jobs card -->
+<div id="active-jobs-card" class="card" style="display:none; margin-top:20px;">
+    <div class="card-title">Active Jobs</div>
+    <div id="active-jobs-list"></div>
+</div>
+
+<!-- table section -->
+<div class="main-content" style="padding-top:20px;">
+  <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; gap:12px;">
+    <span style="font-size:13px; font-weight:500; color:var(--text-primary);">Recent analyses</span>
+    <div style="display:flex; align-items:center; gap:8px;">
+      <div class="search-wrap">
+        <i class="ti ti-search" aria-hidden="true"></i>
+        <input
+          class="search-input"
+          id="tableSearch"
+          placeholder="Search hash, family…"
+          oninput="filterRows(this.value)"
+        />
+      </div>
+      <button id="manageBtn" class="btn btn-secondary btn-sm" onclick="toggleManage()">Manage</button>
+      <button id="deleteBtn" class="btn btn-danger btn-sm" style="display:none" onclick="deleteSelected()">Delete Selected</button>
+      <button id="cancelBtn" class="btn btn-secondary btn-sm" style="display:none" onclick="cancelManage()">Cancel</button>
+    </div>
+  </div>
+
+  <div style="background:var(--surface-1); border:0.5px solid var(--border); border-radius:12px; overflow:hidden;">
+
+    <!-- grid header: checkbox + 7 columns -->
+    <div class="table-head" style="display:grid; grid-template-columns:30px 2.6fr 1.3fr 96px 70px 100px 118px 52px; align-items:center; padding:9px 16px; gap:8px; background:var(--surface-2); border-bottom:0.5px solid var(--border);">
+      <div class="checkbox-col" style="display:none;"><input type="checkbox" id="selectAll" onclick="toggleAll(this)"></div>
+      <div class="th sortable" style="font-size:10px; font-weight:500; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em; cursor:pointer; user-select:none;" onclick="sortGrid(1)">Sample <span class="sort-arrow"></span></div>
+      <div class="th sortable" style="font-size:10px; font-weight:500; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em; cursor:pointer; user-select:none;" onclick="sortGrid(2)">Family <span class="sort-arrow"></span></div>
+      <div class="th sortable" style="font-size:10px; font-weight:500; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em; cursor:pointer; user-select:none;" onclick="sortGrid(3)">Confidence <span class="sort-arrow"></span></div>
+      <div class="th" style="font-size:10px; font-weight:500; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em;">Ghidra</div>
+      <div class="th sortable" style="font-size:10px; font-weight:500; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em; cursor:pointer; user-select:none;" onclick="sortGrid(5)">Status <span class="sort-arrow"></span></div>
+      <div class="th sortable" style="font-size:10px; font-weight:500; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em; cursor:pointer; user-select:none;" onclick="sortGrid(6)">Date <span class="sort-arrow"></span></div>
+      <div class="th" style="font-size:10px; font-weight:500; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.06em;"></div>
+    </div>
+
+    {% if reports %}
+    {% for r in reports %}
+    {% set conf_pct = r.family_match_confidence | replace('%', '') | int(default=0) %}
+    {% set conf_cls = 'high' if conf_pct >= 70 else ('medium' if conf_pct >= 40 else 'low') %}
+    {% set fam_cls = 'badge-benign' if r.is_benign else ('badge-family' if r.malware_family != 'Unknown' else 'badge-unknown') %}
+    {% set sha_short = r.sha256[:16] + '…' + r.sha256[-4:] if r.sha256 and r.sha256 != 'N/A' else r.file_name[:16] %}
+    <div class="table-row" data-search="{{ r.sha256 }} {{ r.malware_family }} {{ r.file_name }} {{ r.filename }}" style="display:grid; grid-template-columns:30px 2.6fr 1.3fr 96px 70px 100px 118px 52px; align-items:center; padding:9px 16px; gap:8px; border-bottom:0.5px solid var(--border); transition:background 0.1s;" onmouseover="this.style.background='var(--surface-2)'" onmouseout="this.style.background=''">
+
+      <!-- checkbox (hidden by default) -->
+      <div class="checkbox-col" style="display:none;"><input type="checkbox" class="row-checkbox" value="{{ r.filename }}"></div>
+
+      <!-- sample -->
+      <div style="font-family:var(--mono); font-size:11px; color:var(--text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0;">
+        <a href="/report/{{ r.filename }}" style="color:var(--text-secondary);" onmouseover="this.style.color='var(--accent-text)'" onmouseout="this.style.color='var(--text-secondary)'">{{ sha_short }}</a>
+      </div>
+
+      <!-- family -->
+      <div>
+        <span class="badge {{ fam_cls }}">{{ r.malware_family }}</span>
+      </div>
+
+      <!-- confidence -->
+      <div>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <div style="flex:1; max-width:46px; height:3px; background:var(--surface-3); border-radius:2px; overflow:hidden;">
+            <div style="height:100%; border-radius:2px; background:{% if conf_cls == 'high' %}var(--success){% elif conf_cls == 'medium' %}var(--accent){% else %}var(--text-muted){% endif %}; width:{{ conf_pct }}%;"></div>
+          </div>
+          <span style="font-size:11px; color:var(--text-secondary); min-width:28px; font-variant-numeric:tabular-nums;">{{ conf_pct }}%</span>
+        </div>
+      </div>
+
+      <!-- ghidra -->
+      <div>
+        {% if r.ghidra_available %}
+        <span class="badge badge-on">On</span>
+        {% else %}
+        <span class="badge badge-off">Off</span>
+        {% endif %}
+      </div>
+
+      <!-- status -->
+      <div>
+        {% if r.is_benign %}
+        <span class="badge badge-benign">Benign</span>
+        {% elif r.analysis_confidence == 'limited' %}
+        <span class="badge badge-limited">Limited</span>
+        {% else %}
+        <span style="display:inline-flex; align-items:center; gap:4px; font-size:11px; color:var(--text-secondary);">
+          <i class="ti ti-point-filled" aria-hidden="true" style="font-size:11px; color:var(--accent);"></i>{{ r.ttps_count }} TTPs
+        </span>
+        {% endif %}
+      </div>
+
+      <!-- date -->
+      <div style="font-size:11px; color:var(--text-muted); font-variant-numeric:tabular-nums;" data-date="{{ r.generated_at[:19] if r.generated_at != 'N/A' else '' }}">
+        {{ r.generated_at[:19] if r.generated_at != 'N/A' else 'N/A' }}
+      </div>
+
+      <!-- view -->
+      <div>
+        <a href="/report/{{ r.filename }}" class="btn-view">View</a>
+      </div>
+    </div>
+    {% endfor %}
+
+    <!-- no results -->
+    <div id="noResults" style="display:none; padding:32px; text-align:center; font-size:13px; color:var(--text-muted);">No results match your search.</div>
+
+    {% else %}
+    <!-- empty state -->
+    <div style="padding:56px 20px; text-align:center; color:var(--text-muted);">
+      <i class="ti ti-file-plus" aria-hidden="true" style="font-size:36px; display:block; margin-bottom:12px; opacity:0.3;"></i>
+      <p style="font-size:13px;">No analysis reports yet.</p>
+      <a href="/analyze" class="btn-primary" style="margin-top:16px;">
+        <i class="ti ti-plus" aria-hidden="true"></i>
+        Analyze your first sample
+      </a>
+    </div>
+    {% endif %}
+
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_js %}
+<style>
+.sortable { cursor: pointer; user-select: none; }
+.sortable:hover { color: var(--accent-text) !important; }
+.sort-arrow { font-size: 10px; opacity: 0.5; }
+.sort-arrow.asc::after { content: ' \25B2'; opacity: 1; color: var(--accent-text); }
+.sort-arrow.desc::after { content: ' \25BC'; opacity: 1; color: var(--accent-text); }
+</style>
+<script>
+var sortCol = -1, sortDir = 1;
+
+function filterRows(q) {
+    q = q.toLowerCase().trim();
+    var rows = document.querySelectorAll('.table-row');
+    var visible = 0;
+    rows.forEach(function(row) {
+        var text = (row.getAttribute('data-search') || '').toLowerCase();
+        var show = !q || text.indexOf(q) !== -1;
+        row.style.display = show ? row.style.display.replace('none','') : 'none';
+        if (show) visible++;
+    });
+    document.getElementById('noResults').style.display =
+        (q && visible === 0) ? 'block' : 'none';
+}
+
+function sortGrid(colIndex) {
+    var container = document.querySelector('.table-row').parentElement;
+    var rows = Array.from(container.querySelectorAll('.table-row'));
+
+    if (sortCol === colIndex) {
+        sortDir = -sortDir;
+    } else {
+        sortCol = colIndex;
+        sortDir = 1;
+    }
+
+    document.querySelectorAll('.sort-arrow').forEach(function(el) {
+        el.className = 'sort-arrow';
+    });
+    var headers = document.querySelectorAll('.sortable');
+    var targetHeader = null;
+    var headerIdx = 0;
+    headers.forEach(function(h) {
+        if (headerIdx === colIndex - 1) targetHeader = h;
+        headerIdx++;
+    });
+    if (targetHeader) {
+        targetHeader.querySelector('.sort-arrow').className = 'sort-arrow ' + (sortDir === 1 ? 'asc' : 'desc');
+    }
+
+    rows.sort(function(a, b) {
+        var aCells = a.children;
+        var bCells = b.children;
+        var aVal = aCells[colIndex] ? aCells[colIndex].textContent.trim() : '';
+        var bVal = bCells[colIndex] ? bCells[colIndex].textContent.trim() : '';
+
+        var aNum = parseFloat(aVal.replace(/[^\d.-]/g, ''));
+        var bNum = parseFloat(bVal.replace(/[^\d.-]/g, ''));
+        if (!isNaN(aNum) && !isNaN(bNum)) {
+            return (aNum - bNum) * sortDir;
+        }
+        var aDate = aCells[colIndex] ? aCells[colIndex].getAttribute('data-date') : null;
+        var bDate = bCells[colIndex] ? bCells[colIndex].getAttribute('data-date') : null;
+        if (aDate && bDate) {
+            return aDate.localeCompare(bDate) * sortDir;
+        }
+        return aVal.localeCompare(bVal) * sortDir;
+    });
+
+    var noResults = document.getElementById('noResults');
+    rows.forEach(function(row) { container.appendChild(row); });
+    if (noResults) container.appendChild(noResults);
+}
+
+function toggleManage() {
+    document.querySelectorAll('.checkbox-col').forEach(function(el) { el.style.display = ''; });
+    document.getElementById('manageBtn').style.display = 'none';
+    document.getElementById('deleteBtn').style.display = '';
+    document.getElementById('cancelBtn').style.display = '';
+}
+
+function cancelManage() {
+    document.querySelectorAll('.checkbox-col').forEach(function(el) { el.style.display = 'none'; });
+    document.getElementById('manageBtn').style.display = '';
+    document.getElementById('deleteBtn').style.display = 'none';
+    document.getElementById('cancelBtn').style.display = 'none';
+    document.querySelectorAll('.row-checkbox').forEach(function(cb) { cb.checked = false; });
+    document.getElementById('selectAll').checked = false;
+}
+
+function toggleAll(source) {
+    document.querySelectorAll('.row-checkbox').forEach(function(cb) { cb.checked = source.checked; });
+}
+
+function deleteSelected() {
+    var checked = document.querySelectorAll('.row-checkbox:checked');
+    if (checked.length === 0) {
+        showToast('No reports selected.', 'error');
+        return;
+    }
+    if (!confirm('Delete ' + checked.length + ' report(s)? This cannot be undone.')) return;
+
+    var filenames = Array.from(checked).map(function(cb) { return cb.value; });
+
+    fetch('/api/reports/delete', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({filenames: filenames})
+    })
+    .then(function(r) { return r.json(); })
+    .then(function(data) {
+        if (data.deleted) {
+            showToast('Deleted ' + data.deleted.length + ' report(s).', 'success');
+            setTimeout(function() { location.reload(); }, 1000);
+        } else if (data.error) {
+            showToast('Error: ' + data.error, 'error');
+        }
+    })
+    .catch(function(err) { showToast('Request failed: ' + err, 'error'); });
+}
+
+{% if jobs %}
+var dashboardJobs = {{ jobs | tojson }};
+var pollTargets = {};
+Object.keys(dashboardJobs).forEach(function(jid) {
+    if (dashboardJobs[jid].status === 'running' || dashboardJobs[jid].status === 'queued') {
+        pollTargets[jid] = dashboardJobs[jid].file || dashboardJobs[jid].filename;
+    }
+});
+
+function pollDashboardJobs() {
+    Object.keys(pollTargets).forEach(function(jid) {
+        fetch('/api/job/' + jid)
+            .then(function(r) {
+                if (!r.ok) return null;
+                return r.json();
+            })
+            .then(function(job) {
+                if (!job || job.error) return;
+                var fname = job.file || job.filename || pollTargets[jid] || 'Unknown';
+                if (job.status === 'running' || job.status === 'paused' || job.status === 'queued') {
+                    updateJobInList(jid, job);
+                } else {
+                    delete pollTargets[jid];
+                    removeJobFromList(jid);
+                    if (job.status === 'completed') {
+                        showToast('Analysis complete: ' + fname, 'success');
+                        setTimeout(function() { location.reload(); }, 2000);
+                    } else if (job.status === 'error') {
+                        showToast('Analysis failed: ' + fname, 'error');
+                    } else if (job.status === 'cancelled') {
+                        showToast('Analysis stopped: ' + fname, 'info');
+                    }
+                }
+            })
+            .catch(function() {});
+    });
+    if (Object.keys(pollTargets).length > 0) {
+        setTimeout(pollDashboardJobs, 2000);
+    }
+}
+
+function updateJobInList(jid, job) {
+    var card = document.getElementById('active-jobs-card');
+    var list = document.getElementById('active-jobs-list');
+    card.style.display = 'block';
+    var existing = document.getElementById('job-row-' + jid);
+    var filename = job.file || job.filename || pollTargets[jid] || 'Unknown';
+    var badgeHtml, progressHtml;
+    if (job.status === 'queued') {
+        var pos = job.queue_position !== undefined ? ' (#' + (job.queue_position + 1) + ')' : '';
+        badgeHtml = '<span class="badge" style="background:var(--blue);color:#fff;">Queued' + pos + '</span>';
+        progressHtml = '';
+    } else {
+        badgeHtml = '<span class="badge badge-on">' + (job.progress || 0) + '%</span>';
+        progressHtml = '<div class="progress-bar" style="flex:1;max-width:100px;"><div class="fill" style="width:' + (job.progress || 0) + '%"></div></div>';
+    }
+    var html = '<div style="display:flex;align-items:center;gap:10px;margin-bottom:6px;" id="job-row-' + jid + '">' +
+        '<div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;font-size:13px;">' + filename + '</div>' +
+        progressHtml +
+        badgeHtml + '</div>';
+    if (existing) {
+        existing.outerHTML = html;
+    } else {
+        list.insertAdjacentHTML('beforeend', html);
+    }
+}
+
+function removeJobFromList(jid) {
+    var row = document.getElementById('job-row-' + jid);
+    if (row) row.remove();
+    var list = document.getElementById('active-jobs-list');
+    if (list && list.children.length === 0) {
+        document.getElementById('active-jobs-card').style.display = 'none';
+    }
+}
+
+if (Object.keys(pollTargets).length > 0) {
+    Object.keys(pollTargets).forEach(function(jid) {
+        var dj = dashboardJobs[jid];
+        updateJobInList(jid, {file: dj.file || dj.filename, step: dj.step || 'Starting...', progress: dj.progress || 0, status: dj.status});
+    });
+    setTimeout(pollDashboardJobs, 2000);
+}
+{% endif %}
+</script>
+{% endblock %}

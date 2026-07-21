@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>User Management — argus.ai</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/dist/tabler-icons.min.css">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+    --bg: #0f0f10;
+    --surface-0: #0f0f10;
+    --surface-1: #1a1a1e;
+    --surface-2: #222228;
+    --surface-3: #2a2a32;
+    --border: rgba(255,255,255,0.07);
+    --border-strong: rgba(255,255,255,0.13);
+    --text-primary: #f0f0f2;
+    --text-secondary: #a0a0b0;
+    --text-muted: #606070;
+    --accent: #6366f1;
+    --accent-hover: #4f46e5;
+    --accent-bg: rgba(99,102,241,0.12);
+    --accent-text: #a5b4fc;
+    --danger: #ef4444;
+    --danger-bg: rgba(239,68,68,0.12);
+    --danger-text: #fca5a5;
+    --success: #22c55e;
+    --success-bg: rgba(34,197,94,0.12);
+    --success-text: #86efac;
+    --warning: #f59e0b;
+    --warning-bg: rgba(245,158,11,0.12);
+    --warning-text: #fcd34d;
+    --radius: 7px;
+    --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+body {
+    font-family: var(--font);
+    background: var(--bg);
+    color: var(--text-primary);
+    font-size: 14px;
+    line-height: 1.5;
+}
+a { color: inherit; text-decoration: none; }
+.shell { display: flex; height: 100vh; overflow: hidden; }
+.sidebar {
+    width: 210px; min-width: 210px;
+    background: var(--surface-1);
+    border-right: 0.5px solid var(--border);
+    display: flex; flex-direction: column; overflow: hidden;
+}
+.sidebar-logo {
+    padding: 18px 16px 14px;
+    border-bottom: 0.5px solid var(--border);
+    display: flex; align-items: center; gap: 11px;
+    cursor: pointer; text-decoration: none; color: inherit;
+    transition: opacity 0.2s;
+}
+.sidebar-logo:hover { opacity: 0.82; }
+.logo-name { font-size: 17px; font-weight: 700; letter-spacing: -0.6px; color: #f0f0f4; line-height: 1; }
+.logo-name .dot { color: #6366f1; }
+.logo-name .ai  { color: #6366f1; font-weight: 500; }
+.logo-sub { font-size: 10px; color: #475569; margin-top: 3px; letter-spacing: 0.04em; }
+.nav { flex: 1; padding: 12px 8px; overflow-y: auto; }
+.nav-section-label {
+    font-size: 10px; color: var(--text-muted);
+    text-transform: uppercase; letter-spacing: 0.07em;
+    padding: 8px 10px 5px; font-weight: 500;
+}
+.nav-item {
+    display: flex; align-items: center; gap: 9px;
+    padding: 8px 10px; border-radius: var(--radius);
+    font-size: 13px; color: var(--text-secondary);
+    cursor: pointer; margin-bottom: 1px;
+    border: none; background: none; width: 100%;
+    text-align: left; transition: background 0.1s, color 0.1s;
+}
+.nav-item i { font-size: 16px; opacity: 0.75; }
+.nav-item:hover { background: var(--surface-2); color: var(--text-primary); }
+.nav-item.active { background: var(--accent-bg); color: var(--accent-text); font-weight: 500; }
+.sidebar-footer { padding: 14px 12px; border-top: 0.5px solid var(--border); }
+.user-row {
+    display: flex; align-items: center; gap: 8px;
+    font-size: 12px; color: var(--text-secondary);
+}
+.user-row a { color: var(--text-muted); font-size: 11px; }
+.user-row a:hover { color: var(--danger-text); }
+.main { flex: 1; overflow-y: auto; display: flex; flex-direction: column; }
+.page-header { padding: 26px 28px 0; }
+.page-header h1 { font-size: 22px; font-weight: 600; margin-bottom: 3px; }
+.page-header p { font-size: 12px; color: var(--text-muted); }
+.main-content { padding: 20px 28px 32px; flex: 1; }
+
+.card {
+    background: var(--surface-1);
+    border: 0.5px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 16px;
+}
+.card-title { font-size: 13px; font-weight: 500; margin-bottom: 12px; }
+
+table { width: 100%; border-collapse: collapse; }
+th {
+    text-align: left; font-size: 10px; font-weight: 500;
+    color: var(--text-muted); text-transform: uppercase;
+    letter-spacing: 0.06em; padding: 9px 16px;
+    border-bottom: 0.5px solid var(--border);
+}
+td { padding: 9px 16px; border-bottom: 0.5px solid var(--border); font-size: 13px; }
+tr:hover { background: var(--surface-2); }
+
+.badge {
+    display: inline-flex; padding: 2px 9px; border-radius: 20px;
+    font-size: 11px; font-weight: 500; border: 0.5px solid transparent;
+}
+.badge-admin { background: var(--accent-bg); color: var(--accent-text); }
+.badge-analyst { background: var(--surface-3); color: var(--text-secondary); }
+
+.form-row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.form-group { display: flex; flex-direction: column; gap: 4px; }
+.form-label { font-size: 12px; color: var(--text-secondary); font-weight: 500; }
+.form-input {
+    padding: 8px 12px; background: var(--surface-2);
+    border: 0.5px solid var(--border-strong); border-radius: var(--radius);
+    color: var(--text-primary); font-size: 13px; outline: none;
+    transition: border-color 0.15s;
+}
+.form-input:focus { border-color: var(--accent); }
+.password-wrapper { position: relative; display: inline-block; }
+.password-wrapper .form-input { padding-right: 34px; }
+.password-toggle {
+    position: absolute;
+    right: 6px;
+    top: 50%;
+    transform: translateY(-50%);
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 2px;
+    font-size: 15px;
+    line-height: 1;
+}
+.password-toggle:hover { color: var(--text-secondary); }
+
+.btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 16px; border-radius: var(--radius);
+    font-size: 13px; font-weight: 500; border: none;
+    cursor: pointer; transition: all 0.15s;
+}
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-danger { background: var(--danger-bg); color: var(--danger-text); }
+.btn-danger:hover { background: rgba(239,68,68,0.2); }
+.btn-sm { padding: 5px 10px; font-size: 12px; }
+
+.alert {
+    padding: 10px 14px; border-radius: var(--radius);
+    font-size: 13px; margin-bottom: 16px;
+}
+.alert-success { background: var(--success-bg); color: var(--success-text); }
+.alert-error { background: var(--danger-bg); color: var(--danger-text); }
+
+select.form-input { cursor: pointer; }
+</style>
+</head>
+<body>
+<div class="shell">
+    <aside class="sidebar">
+        <a href="/" class="sidebar-logo">
+            <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+                <rect width="32" height="32" rx="7" fill="#0f172a"/>
+                <polygon points="16,4 28,26 4,26" fill="none" stroke="#6366f1" stroke-width="1.3"/>
+                <line x1="16" y1="4"  x2="16" y2="11" stroke="#6366f1" stroke-width="0.5" opacity="0.5"/>
+                <line x1="28" y1="26" x2="22" y2="22" stroke="#6366f1" stroke-width="0.5" opacity="0.5"/>
+                <line x1="4"  y1="26" x2="10" y2="22" stroke="#6366f1" stroke-width="0.5" opacity="0.5"/>
+                <circle cx="16" cy="4"  r="1.4" fill="#6366f1"/>
+                <circle cx="28" cy="26" r="1.4" fill="#6366f1"/>
+                <circle cx="4"  cy="26" r="1.4" fill="#6366f1"/>
+                <path d="M10 19 Q16 12 22 19 Q16 25 10 19" fill="none" stroke="#a5b4fc" stroke-width="1"/>
+                <circle cx="16" cy="19" r="4"   fill="#6366f1" opacity="0.15"/>
+                <circle cx="16" cy="19" r="4"   fill="none" stroke="#6366f1" stroke-width="0.8"/>
+                <circle cx="16" cy="19" r="1.8" fill="#6366f1"/>
+                <circle cx="16" cy="19" r="0.7" fill="#0f172a"/>
+            </svg>
+            <div>
+                <div class="logo-name">argus<span class="dot">.</span><span class="ai">ai</span></div>
+                <div class="logo-sub">Automated Reverse Engineering Intelligence</div>
+            </div>
+        </a>
+        <nav class="nav">
+            <div class="nav-section-label">Main</div>
+            <a href="/" class="nav-item"><i class="ti ti-layout-dashboard"></i> Dashboard</a>
+            <a href="/analyze" class="nav-item"><i class="ti ti-microscope"></i> Analyze</a>
+            <a href="/reports" class="nav-item"><i class="ti ti-report-analytics"></i> Reports</a>
+            <div class="nav-section-label" style="margin-top:10px">System</div>
+            <a href="/admin/users" class="nav-item active"><i class="ti ti-users"></i> Users</a>
+            <a href="/settings" class="nav-item"><i class="ti ti-settings"></i> Settings</a>
+        </nav>
+        <div class="sidebar-footer">
+            <div class="user-row">
+                <span>{{ current_user.username }} ({{ current_user.role }})</span>
+                <a href="/logout">Logout</a>
+            </div>
+        </div>
+    </aside>
+    <main class="main">
+        <div class="page-header">
+            <h1>User Management</h1>
+            <p>Create, manage, and remove user accounts</p>
+        </div>
+        <div class="main-content">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+            {% for category, message in messages %}
+            <div class="alert alert-{{ 'success' if category == 'info' else category }}">{{ message }}</div>
+            {% endfor %}
+            {% endif %}
+            {% endwith %}
+
+            <div class="card">
+                <div class="card-title">Add New User</div>
+                <form method="POST" action="/admin/users" style="margin-top:8px">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label class="form-label">Username</label>
+                            <input class="form-input" type="text" name="username" required minlength="3" maxlength="32" style="width:180px">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Password</label>
+                            <div class="password-wrapper">
+                                <input class="form-input" type="password" name="password" required minlength="6" style="width:180px">
+                                <button type="button" class="password-toggle" onclick="togglePassword(this)">
+                                    <i class="ti ti-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label">Role</label>
+                            <select class="form-input" name="role">
+                                <option value="analyst">Analyst</option>
+                                <option value="admin">Admin</option>
+                            </select>
+                        </div>
+                        <button class="btn btn-primary" type="submit">Create User</button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="card">
+                <div class="card-title">Existing Users ({{ users|length }})</div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Username</th>
+                            <th>Role</th>
+                            <th>Created</th>
+                            <th>Last Login</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for u in users %}
+                        <tr>
+                            <td>{{ u.id }}</td>
+                            <td>{{ u.username }}</td>
+                            <td>
+                                <span class="badge badge-{{ u.role }}">{{ u.role }}</span>
+                            </td>
+                            <td>{{ u.created_at[:19] if u.created_at else '—' }}</td>
+                            <td>{{ u.last_login[:19] if u.last_login else 'Never' }}</td>
+                            <td>
+                                {% if u.id != current_user.id %}
+                                <div style="display:flex; gap:6px; align-items:center;">
+                                    <button class="btn btn-secondary btn-sm" type="button" onclick="toggleResetForm({{ u.id }})">Reset</button>
+                                    <form method="POST" action="/admin/users/{{ u.id }}/delete" style="display:inline"
+                                          onconfirm="return confirm('Delete user {{ u.username }}? All their reports and chat history will be removed.')">
+                                        <button class="btn btn-danger btn-sm" type="submit" onclick="return confirm('Delete user {{ u.username }}? All their reports and chat history will be removed.')">Delete</button>
+                                    </form>
+                                </div>
+                                <form id="reset-form-{{ u.id }}" method="POST" action="/admin/users/{{ u.id }}/reset-password" style="display:none; margin-top:6px; gap:6px; align-items:center;">
+                                    <div class="password-wrapper">
+                                        <input class="form-input" type="password" name="password" placeholder="New password" required minlength="6" style="width:160px">
+                                        <button type="button" class="password-toggle" onclick="togglePassword(this)">
+                                            <i class="ti ti-eye"></i>
+                                        </button>
+                                    </div>
+                                    <button class="btn btn-primary btn-sm" type="submit">Update</button>
+                                    <button class="btn btn-secondary btn-sm" type="button" onclick="toggleResetForm({{ u.id }})">Cancel</button>
+                                </form>
+                                {% else %}
+                                <span style="color:var(--text-muted);font-size:12px">(you)</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+</div>
+<script>
+function togglePassword(btn) {
+    var input = btn.previousElementSibling;
+    var icon = btn.querySelector('i');
+    if (input.type === 'password') {
+        input.type = 'text';
+        icon.className = 'ti ti-eye-off';
+    } else {
+        input.type = 'password';
+        icon.className = 'ti ti-eye';
+    }
+}
+
+function toggleResetForm(userId) {
+    var form = document.getElementById('reset-form-' + userId);
+    if (form.style.display === 'none' || form.style.display === '') {
+        form.style.display = 'flex';
+    } else {
+        form.style.display = 'none';
+    }
+}
+</script>
+</body>
+</html>

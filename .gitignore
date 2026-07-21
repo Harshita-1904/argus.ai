@@ -1,0 +1,34 @@
+# ── Secrets ──
+.env
+
+# ── Malware samples & analysis output ──
+data/
+output/
+output_dossiers/
+output_json/
+final_reports/
+temp_ghidra_project/
+
+# ── Build / runtime artifacts ──
+amip_env/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.opencode/node_modules/
+listofskills/node_modules/
+
+# ── Junk / editor backups / temp files ──
+*.save
+=0.*
+*.tar.gz
+*.egg-info/
+amip_source/
+
+# ── Docs / binaries ──
+*.pdf
+
+# ── YARA community rules (third-party) ──
+yara_rules/community/
