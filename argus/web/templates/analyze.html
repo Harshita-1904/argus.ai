@@ -193,6 +193,7 @@ function uploadFile(file) {
                 status: 'queued',
                 progress: 0,
                 step: 'Queued...'
+                started: new Date().toISOString()
             };
             showDetail(data.job_id);
             startJobPolling(data.job_id);
@@ -235,12 +236,15 @@ function renderRecentList() {
     var section = document.getElementById('recent-section');
     var list = document.getElementById('recent-list');
     var activeStatuses = ['running', 'queued', 'paused', 'stopping'];
-    var jobIds = Object.keys(recentJobs).sort(function(a, b) {
-        var aActive = activeStatuses.indexOf(recentJobs[a].status) !== -1;
-        var bActive = activeStatuses.indexOf(recentJobs[b].status) !== -1;
-        if (aActive && !bActive) return -1;
-        if (!aActive && bActive) return 1;
-        return 0;
+   var jobIds = Object.keys(recentJobs).sort(function(a, b) {
+    var aActive = activeStatuses.indexOf(recentJobs[a].status) !== -1;
+    var bActive = activeStatuses.indexOf(recentJobs[b].status) !== -1;
+    if (aActive && !bActive) return -1;
+    if (!aActive && bActive) return 1;
+    // Secondary sort: most recent first
+    var aStarted = recentJobs[a].started || '';
+    var bStarted = recentJobs[b].started || '';
+    return bStarted.localeCompare(aStarted);
     });
     if (jobIds.length === 0) {
         section.style.display = 'none';
