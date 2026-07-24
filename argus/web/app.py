@@ -126,7 +126,7 @@ def create_app():
     app = Flask(__name__,
                 template_folder=os.path.join(os.path.dirname(__file__), 'templates'),
                 static_folder=os.path.join(os.path.dirname(__file__), 'static'))
-    app.config["APP_NAME"]    = "argus.ai"
+    app.config["APP_NAME"]    = "Argus.ai"
     app.config["APP_TAGLINE"] = "Automated Reverse Engineering Intelligence"
 
     app.config['MAX_CONTENT_LENGTH'] = 500 * 1024 * 1024
