@@ -346,3 +346,72 @@ class TestChatToolLoop:
         result = chat._run_tool_loop(mock_client, messages, SAMPLE_REPORT)
         assert "Final answer" in result
         assert mock_client.chat.completions.create.call_count == chat.MAX_TOOL_ITERATIONS + 1
+
+
+class TestMergeYaraResults:
+
+    def _make_match(self, rule, severity="medium", strings=None, tags=None):
+        return {
+            "rule": rule,
+            "tags": tags or [],
+            "meta": {"severity": severity, "description": f"Test rule {rule}"},
+            "strings": strings or [],
+        }
+
+    def test_binary_only_matches_get_source_binary(self):
+        from argus.analyzers.yara_scanner import merge_yara_results
+        binary = {"matches": [self._make_match("Rule_A", strings=[{"identifier": "$a", "offset": "0x100", "matched_data": "test"}])], "summary": {"rules_dir": "/tmp/rules"}}
+        decomp = {"matches": [], "summary": {}}
+        result = merge_yara_results(binary, decomp)
+        assert len(result["matches"]) == 1
+        assert result["matches"][0]["source"] == "binary"
+        assert result["summary"]["binary_only_matches"] == 1
+        assert result["summary"]["decompressed_only_matches"] == 0
+        assert result["summary"]["both_matches"] == 0
+
+    def test_decompressed_only_matches_get_source_decompressed(self):
+        from argus.analyzers.yara_scanner import merge_yara_results
+        binary = {"matches": [], "summary": {"rules_dir": "/tmp/rules"}}
+        decomp = {"matches": [self._make_match("Rule_Hidden", severity="high", strings=[{"identifier": "$b", "offset": "0x200", "matched_data": "secret"}])], "summary": {}}
+        result = merge_yara_results(binary, decomp)
+        assert len(result["matches"]) == 1
+        assert result["matches"][0]["source"] == "decompressed"
+        assert result["matches"][0]["rule"] == "Rule_Hidden"
+        assert result["summary"]["decompressed_only_matches"] == 1
+
+    def test_both_sources_merge_strings_and_tags(self):
+        from argus.analyzers.yara_scanner import merge_yara_results
+        binary = {"matches": [self._make_match("Rule_Both", strings=[{"identifier": "$a", "offset": "0x100", "matched_data": "data1"}], tags=["Family"])], "summary": {"rules_dir": "/tmp/rules"}}
+        decomp = {"matches": [self._make_match("Rule_Both", strings=[{"identifier": "$b", "offset": "0x200", "matched_data": "data2"}], tags=["Family"])], "summary": {}}
+        result = merge_yara_results(binary, decomp)
+        assert len(result["matches"]) == 1
+        m = result["matches"][0]
+        assert m["source"] == "both"
+        assert len(m["strings"]) == 2
+        assert m["tags"] == ["Family"]
+        assert result["summary"]["both_matches"] == 1
+
+    def test_high_severity_count_after_merge(self):
+        from argus.analyzers.yara_scanner import merge_yara_results
+        binary = {"matches": [self._make_match("Rule_Crit", severity="critical")], "summary": {"rules_dir": "/tmp/rules"}}
+        decomp = {"matches": [self._make_match("Rule_High", severity="high"), self._make_match("Rule_Low", severity="low")], "summary": {}}
+        result = merge_yara_results(binary, decomp)
+        assert result["summary"]["total_matches"] == 3
+        assert result["summary"]["high_severity_matches"] == 2
+
+    def test_empty_inputs(self):
+        from argus.analyzers.yara_scanner import merge_yara_results
+        result = merge_yara_results(None, None)
+        assert result["matches"] == []
+        assert result["summary"]["total_matches"] == 0
+
+    def test_summary_counts_add_up(self):
+        from argus.analyzers.yara_scanner import merge_yara_results
+        binary = {"matches": [self._make_match("Rule_A"), self._make_match("Rule_B")], "summary": {"rules_dir": "/tmp/rules"}}
+        decomp = {"matches": [self._make_match("Rule_B"), self._make_match("Rule_C")], "summary": {}}
+        result = merge_yara_results(binary, decomp)
+        s = result["summary"]
+        assert s["binary_only_matches"] == 1
+        assert s["decompressed_only_matches"] == 1
+        assert s["both_matches"] == 1
+        assert s["total_matches"] == 3

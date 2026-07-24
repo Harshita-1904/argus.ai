@@ -24,7 +24,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
        | gpg --dearmor -o /etc/apt/keyrings/adoptium.gpg \
     && echo "deb [signed-by=/etc/apt/keyrings/adoptium.gpg] https://packages.adoptium.net/artifactory/deb $(awk -F= '/VERSION_CODENAME/{print$2}' /etc/os-release) main" \
        > /etc/apt/sources.list.d/adoptium.list \
-    && apt-get update && apt-get install -y --no-install-recommends temurin-21-jre \
+    && apt-get update && apt-get install -y --no-install-recommends temurin-21-jdk \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy Ghidra from builder stage
@@ -42,6 +42,7 @@ COPY . .
 ENV GHIDRA_INSTALL_DIR=/opt/ghidra
 ENV PYTHONPATH=/app
 ENV PYTHONUNBUFFERED=1
+ENV JAVA_HOME=/usr/lib/jvm/temurin-21-amd64
 
 RUN mkdir -p /app/output /app/temp_ghidra_project /app/data
 

@@ -421,3 +421,60 @@ def run_yara_scan(file_path, rules_dir=None):
         "rules_dir": str(rules_dir or YARA_RULES_DIR),
     }
     return result
+
+
+def merge_yara_results(binary_results, decompressed_results):
+    binary_matches = binary_results.get("matches", []) if binary_results else []
+    decomp_matches = decompressed_results.get("matches", []) if decompressed_results else []
+
+    binary_by_rule = {m["rule"]: m for m in binary_matches}
+    decomp_by_rule = {m["rule"]: m for m in decomp_matches}
+
+    all_rule_names = set(binary_by_rule.keys()) | set(decomp_by_rule.keys())
+
+    merged = []
+    for rule_name in all_rule_names:
+        b_match = binary_by_rule.get(rule_name)
+        d_match = decomp_by_rule.get(rule_name)
+
+        if b_match and d_match:
+            merged_strings = b_match.get("strings", []) + d_match.get("strings", [])
+            merged.append({
+                "rule": rule_name,
+                "tags": b_match.get("tags", []),
+                "meta": b_match.get("meta", {}),
+                "strings": merged_strings,
+                "source": "both",
+            })
+        elif b_match:
+            m = dict(b_match)
+            m["source"] = "binary"
+            merged.append(m)
+        else:
+            m = dict(d_match)
+            m["source"] = "decompressed"
+            merged.append(m)
+
+    high_severity = [
+        m for m in merged
+        if m.get("meta", {}).get("severity", "").lower() in ("critical", "high")
+    ]
+
+    binary_only = sum(1 for m in merged if m.get("source") == "binary")
+    decomp_only = sum(1 for m in merged if m.get("source") == "decompressed")
+    both = sum(1 for m in merged if m.get("source") == "both")
+
+    rules_dir = (binary_results or {}).get("summary", {}).get("rules_dir", str(YARA_RULES_DIR))
+
+    return {
+        "matches": merged,
+        "error": None,
+        "summary": {
+            "total_matches": len(merged),
+            "high_severity_matches": len(high_severity),
+            "binary_only_matches": binary_only,
+            "decompressed_only_matches": decomp_only,
+            "both_matches": both,
+            "rules_dir": rules_dir,
+        },
+    }

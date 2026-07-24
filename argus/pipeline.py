@@ -10,7 +10,7 @@ from rich.table import Table
 
 from argus.config import OUTPUT_DIR, YARA_RULES_DIR, GHIDRA_ENABLED, LARGE_FILE_THRESHOLD, LARGE_FILE_ENTROPY_GATE, PIPELINE_PARALLEL, PIPELINE_MAX_WORKERS
 from argus.analyzers.static import run_static_analysis
-from argus.analyzers.yara_scanner import run_yara_scan
+from argus.analyzers.yara_scanner import run_yara_scan, merge_yara_results
 from argus.analyzers.unpacker import is_packed
 from argus.analyzers.ghidra import run_ghidra_extraction
 from argus.analyzers.graph import process_ghidra_json
@@ -95,6 +95,12 @@ class MalwarePipeline:
                     packed = False
                     ghidra_target = decompressed_path
                     console.print(f"[green]  UPX decompressed -> {os.path.basename(decompressed_path)}[/green]")
+                    console.print("[cyan]  Re-scanning decompressed binary with YARA...[/cyan]")
+                    decompressed_yara = run_yara_scan(decompressed_path, self.yara_rules_dir)
+                    self.results["yara"] = merge_yara_results(
+                        self.results.get("yara", {}), decompressed_yara)
+                    new_matches = self.results["yara"]["summary"].get("decompressed_only_matches", 0)
+                    console.print(f"[green]  YARA re-scan done: {new_matches} new match(es) from decompressed binary[/green]")
                 else:
                     console.print("[yellow]  Not UPX or decompression failed -- analyzing as packed[/yellow]")
             else:
@@ -131,6 +137,14 @@ class MalwarePipeline:
                 executor.shutdown()
 
                 self.results["yara"] = future_yara.result()
+
+                if self.results.get("upx_decompressed"):
+                    console.print("[cyan]  Re-scanning decompressed binary with YARA...[/cyan]")
+                    decompressed_yara = run_yara_scan(self.results["upx_result"]["decompressed_path"], self.yara_rules_dir)
+                    self.results["yara"] = merge_yara_results(
+                        self.results.get("yara", {}), decompressed_yara)
+                    new_matches = self.results["yara"]["summary"].get("decompressed_only_matches", 0)
+                    console.print(f"[green]  YARA re-scan done: {new_matches} new match(es) from decompressed binary[/green]")
 
                 if self.results.get("static", {}).get("is_likely_legitimate"):
                     yara_matches = self.results.get("yara", {}).get("matches", [])

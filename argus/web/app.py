@@ -23,7 +23,7 @@ from argus.config import (
     SECRET_KEY, DB_PATH,
 )
 from argus.analyzers.static import run_static_analysis, KNOWN_LEGITIMATE_COMPANIES
-from argus.analyzers.yara_scanner import run_yara_scan
+from argus.analyzers.yara_scanner import run_yara_scan, merge_yara_results
 from argus.analyzers.unpacker import is_packed
 from argus.analyzers.ghidra import run_ghidra_extraction
 from argus.analyzers.graph import process_ghidra_json
@@ -1250,6 +1250,14 @@ def _run_analysis(job_id, sample_path, skip_ghidra, skip_llm, jobs, is_large_fil
                         packed = False
                         ghidra_target = decompressed_path
                         jobs[job_id]['pack_status'] = 'UPX decompressed — analyzing unpacked binary'
+
+                        cancel_ev = jobs[job_id].get('cancel_event')
+                        decompressed_yara = _run_with_cancel(run_yara_scan, cancel_ev, decompressed_path)
+                        results['yara'] = merge_yara_results(
+                            results.get('yara', {}), decompressed_yara)
+                        new_matches = results['yara']['summary'].get('decompressed_only_matches', 0)
+                        if new_matches:
+                            logger.info("Job %s: YARA re-scan on decompressed binary found %d new match(es)", job_id, new_matches)
                     else:
                         jobs[job_id]['pack_status'] = 'Packed (not UPX) — analyzing as packed'
                 else:
