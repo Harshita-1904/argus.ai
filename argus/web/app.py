@@ -147,7 +147,7 @@ def create_app():
         process_pool = None
     else:
         process_pool = ProcessPoolExecutor(
-            max_workers=max(1, (os.cpu_count() or 2) - 1),
+            max_workers=min(4, max(1, (os.cpu_count() or 2) - 1)),
             mp_context=multiprocessing.get_context('fork'),
         )
         atexit.register(lambda: process_pool.shutdown(wait=False))

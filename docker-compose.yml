@@ -30,7 +30,7 @@ services:
         limits:
           memory: 4G
           cpus: "2"
-          pids: 100
+          pids: 256
         reservations:
           memory: 1G
     tmpfs:
