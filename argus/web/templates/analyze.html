@@ -192,7 +192,7 @@ function uploadFile(file) {
                 filename: data.file,
                 status: 'queued',
                 progress: 0,
-                step: 'Queued...'
+                step: 'Queued...',
                 started: new Date().toISOString()
             };
             showDetail(data.job_id);
