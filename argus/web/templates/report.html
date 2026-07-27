@@ -503,7 +503,7 @@
         <div class="flex-between mb-16">
             <div class="card-title" style="margin-bottom:0">Function Call Graph</div>
             <div class="flex gap-8">
-                <input type="text" id="graphSearch" class="input-field" style="width:180px; font-size:12px;" placeholder="Search functions..." oninput="searchGraphNodes(this.value)">
+                <input type="text" id="graphSearch" class="input-field" style="width:180px; font-size:12px;" placeholder="Search functions..." oninput="debouncedGraphSearch(this.value)">
                 <button class="btn btn-secondary btn-sm" id="graphFullscreenBtn" onclick="toggleGraphFullscreen()">Fullscreen</button>
             </div>
         </div>
@@ -1007,6 +1007,9 @@
     var graphNodes = null;
     var graphEdges = null;
     var allNodeIds = [];
+    var graphNeighbors = {};
+    var graphLabels = {};
+    var graphSearchTimer = null;
 
     function initGraph() {
         fetch('/api/graph/' + reportFilename)
@@ -1039,17 +1042,40 @@
                     };
                 }));
 
-                graphEdges = new vis.DataSet(data.edges.map(function(e) {
-                    return { from: e.src, to: e.dst, arrows: 'to' };
+                graphEdges = new vis.DataSet(data.edges.map(function(e, i) {
+                    return {
+                        id: 'e_' + i,
+                        from: e.src,
+                        to: e.dst,
+                        arrows: 'to',
+                        color: { color: '#4b5563', opacity: 0.6 },
+                        width: 1
+                    };
                 }));
 
                 allNodeIds = data.nodes.map(function(n) { return n.id; });
 
+                graphLabels = {};
+                data.nodes.forEach(function(n) {
+                    graphLabels[n.id] = (n.name || n.id).toLowerCase();
+                });
+
+                graphNeighbors = {};
+                data.edges.forEach(function(e) {
+                    if (!graphNeighbors[e.src]) graphNeighbors[e.src] = {};
+                    if (!graphNeighbors[e.dst]) graphNeighbors[e.dst] = {};
+                    graphNeighbors[e.src][e.dst] = true;
+                    graphNeighbors[e.dst][e.src] = true;
+                });
+
                 var container = document.getElementById('graph-container');
                 var options = {
                     physics: {
-                        stabilization: { iterations: 200 },
+                        stabilization: { iterations: 1000, updateInterval: 100 },
                         barnesHut: { gravitationalConstant: -2000, springLength: 100 },
+                        timestep: 0.25,
+                        maxVelocity: 25,
+                        velocityDecay: 0.6,
                     },
                     interaction: { hover: true, tooltipDelay: 100 },
                     layout: { improvedLayout: data.stats.node_count <= 500 },
@@ -1063,7 +1089,11 @@
 
                 graphNetwork.on('click', function(params) {
                     if (params.nodes.length > 0) {
-                        fetchGraphNodeDetail(params.nodes[0]);
+                        var nodeId = params.nodes[0];
+                        highlightNodeConnections(nodeId);
+                        fetchGraphNodeDetail(nodeId);
+                    } else {
+                        resetGraphHighlight();
                     }
                 });
             })
@@ -1085,6 +1115,77 @@
             .catch(function() {});
     }
 
+    function highlightNodeConnections(nodeId) {
+        var neighbors = graphNeighbors[nodeId] || {};
+        allNodeIds.forEach(function(id) {
+            var node = graphNodes.get(id);
+            if (!node) return;
+            if (id === nodeId) {
+                graphNodes.update({
+                    id: id,
+                    opacity: 1.0,
+                    color: { background: node._origColor, border: '#fbbf24', highlight: { background: node._origColor, border: '#fbbf24' } },
+                    font: { color: '#ffffff', size: 14 },
+                    borderWidth: 3
+                });
+            } else if (neighbors[id]) {
+                graphNodes.update({
+                    id: id,
+                    opacity: 1.0,
+                    color: { background: node._origColor, border: node._origColor },
+                    font: { color: '#ffffff', size: 12 },
+                    borderWidth: 1
+                });
+            } else {
+                graphNodes.update({
+                    id: id,
+                    opacity: 0.15,
+                    color: { background: node._origColor, border: node._origColor },
+                    font: { color: '#666666', size: 11 },
+                    borderWidth: 1
+                });
+            }
+        });
+        graphEdges.forEach(function(edge) {
+            var isNeighborEdge = (edge.from === nodeId || edge.to === nodeId);
+            if (isNeighborEdge) {
+                graphEdges.update({
+                    id: edge.id,
+                    color: { color: '#fbbf24', opacity: 1.0 },
+                    width: 3
+                });
+            } else {
+                graphEdges.update({
+                    id: edge.id,
+                    color: { color: '#4b5563', opacity: 0.1 },
+                    width: 1
+                });
+            }
+        });
+    }
+
+    function resetGraphHighlight() {
+        allNodeIds.forEach(function(id) {
+            var node = graphNodes.get(id);
+            if (node) {
+                graphNodes.update({
+                    id: id,
+                    opacity: 1.0,
+                    color: { background: node._origColor, border: node._origColor },
+                    font: { color: '#ffffff', size: 11 },
+                    borderWidth: 1
+                });
+            }
+        });
+        graphEdges.forEach(function(edge) {
+            graphEdges.update({
+                id: edge.id,
+                color: { color: '#4b5563', opacity: 0.6 },
+                width: 1
+            });
+        });
+    }
+
     function toggleGraphFullscreen() {
         var container = document.getElementById('graph-container');
         container.classList.toggle('fullscreen');
@@ -1097,29 +1198,23 @@
         }
     }
 
+    function debouncedGraphSearch(query) {
+        if (graphSearchTimer) clearTimeout(graphSearchTimer);
+        graphSearchTimer = setTimeout(function() { searchGraphNodes(query); }, 250);
+    }
+
     function searchGraphNodes(query) {
         if (!graphNodes) return;
         query = query.toLowerCase();
-        if (!query) {
-            allNodeIds.forEach(function(id) {
-                var node = graphNodes.get(id);
-                if (node) {
-                    graphNodes.update({ id: id, opacity: 1.0, font: { color: '#ffffff', size: 11 } });
-                }
-            });
-            return;
-        }
-        allNodeIds.forEach(function(id) {
-            var node = graphNodes.get(id);
-            if (node) {
-                var match = node.label.toLowerCase().indexOf(query) !== -1;
-                graphNodes.update({
-                    id: id,
-                    opacity: match ? 1.0 : 0.15,
-                    font: { color: match ? '#ffffff' : '#666666', size: match ? 14 : 11 }
-                });
-            }
+        var updates = allNodeIds.map(function(id) {
+            var match = !query || graphLabels[id].indexOf(query) !== -1;
+            return {
+                id: id,
+                opacity: match ? 1.0 : 0.15,
+                font: { color: match ? '#ffffff' : '#666666', size: match ? 14 : 11 }
+            };
         });
+        graphNodes.update(updates);
     }
 
     setTimeout(initGraph, 100);
