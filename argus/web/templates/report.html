@@ -499,9 +499,27 @@
 
 {% if report.ghidra_analysis.available %}
 <div id="tab-graph" class="tab-content">
+    <div id="sticky-stats" class="grid grid-4">
+        <div class="stat-card accent">
+            <div class="stat-value">{{ report.family_match_confidence }}</div>
+            <div class="stat-label">Family Match</div>
+        </div>
+        <div class="stat-card green">
+            <div class="stat-value">{% if report.is_benign %}Benign{% else %}{{ report.ttps|length }}{% endif %}</div>
+            <div class="stat-label">{% if report.is_benign %}Status{% else %}TTPs Detected{% endif %}</div>
+        </div>
+        <div class="stat-card yellow">
+            <div class="stat-value">{{ report.obfuscation_detected }}</div>
+            <div class="stat-label">Obfuscation</div>
+        </div>
+        <div class="stat-card {% if report.ghidra_analysis.available %}cyan{% else %}yellow{% endif %}">
+            <div class="stat-value">{% if report.ghidra_analysis.available %}{{ report.obfuscation_details.total_functions|default('N/A') }}{% else %}N/A{% endif %}</div>
+            <div class="stat-label">Ghidra Functions</div>
+        </div>
+    </div>
     <div class="card">
         <div class="flex-between mb-16">
-            <div class="card-title" style="margin-bottom:0">Function Call Graph</div>
+            <h4 class="graph-cards-heading" style="margin-bottom:0">Function Call Graph</h4>
             <div class="flex gap-8">
                 <input type="text" id="graphSearch" class="input-field" style="width:180px; font-size:12px;" placeholder="Search functions..." oninput="debouncedGraphSearch(this.value)">
                 <button class="btn btn-secondary btn-sm" id="graphFullscreenBtn" onclick="toggleGraphFullscreen()">Fullscreen</button>
@@ -516,6 +534,7 @@
         <div id="graph-container" style="height:500px; border:1px solid var(--border); border-radius:8px; background:var(--bg-primary);"></div>
         <div id="graph-resize-handle" class="graph-resize-handle"></div>
         <button id="graphExitFullscreenBtn" class="btn btn-secondary btn-sm" style="display:none; position:fixed; top:16px; right:16px; z-index:1001;" onclick="toggleGraphFullscreen()">&#10006; Exit Fullscreen</button>
+        <h4 class="graph-cards-heading">Function Details</h4>
         <div id="graph-node-cards" class="graph-node-cards"></div>
     </div>
 </div>
@@ -614,15 +633,36 @@
     }
     .graph-resize-handle:hover { background: var(--accent); }
 
-    .graph-node-cards { margin-top: 16px; }
+    .graph-cards-heading {
+        display: inline-block;
+        margin-top: 16px;
+        margin-bottom: 8px;
+        padding: 6px 18px;
+        background: transparent;
+        border: 2px solid #3b82f6;
+        border-radius: 999px;
+        font-size: 15px;
+        font-weight: 400;
+        color: #ffffff;
+        letter-spacing: 0.3px;
+        text-transform: uppercase;
+    }
+    .graph-node-cards { margin-top: 0; }
 
     .graph-func-card {
         border: 1px solid var(--border); border-radius: 8px;
         background: var(--bg-secondary); margin-bottom: 8px; overflow: hidden;
     }
+    .graph-func-card.dragging { opacity: 0.4; }
+    .graph-func-card.drag-over { border-color: var(--accent); border-top: 3px solid var(--accent); }
+    .graph-func-drag-handle {
+        cursor: grab; padding: 0 6px; font-size: 14px; color: var(--text-muted);
+        user-select: none; flex-shrink: 0;
+    }
+    .graph-func-drag-handle:active { cursor: grabbing; }
     .graph-func-header {
         display: flex; align-items: center; justify-content: space-between;
-        padding: 8px 12px; cursor: pointer; user-select: none;
+        padding: 8px 12px; cursor: pointer; user-select: none; gap: 4px;
     }
     .graph-func-header:hover { color: var(--accent); }
     .graph-func-name { font-family: monospace; font-size: 13px; font-weight: 600; }
@@ -635,6 +675,22 @@
     .graph-func-close:hover { color: var(--red); }
     .graph-func-body { padding: 0 12px 8px; }
     .graph-func-body.collapsed { display: none; }
+
+    #sticky-stats {
+        position: fixed;
+        top: 0;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 65%;
+        z-index: 1000;
+        display: none;
+        padding: 12px 16px;
+        background: var(--bg-secondary);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    }
+    #sticky-stats.visible { display: grid; }
 
     @keyframes flashBlue {
         0% { background: rgba(59, 130, 246, 0.4); }
@@ -867,6 +923,8 @@
         document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
         document.getElementById('tab-' + tabName).classList.add('active');
         event.target.classList.add('active');
+        var stickyStats = document.getElementById('sticky-stats');
+        if (stickyStats) stickyStats.classList.remove('visible');
     }
 
     function toggleCollapse(cardId) {
@@ -1044,7 +1102,26 @@
     var graphLabels = {};
     var graphNodeEdges = {};
     var graphCardCache = {};
+    var dragCard = null;
     var graphSearchTimer = null;
+
+    window.addEventListener('scroll', function() {
+        var graphTab = document.getElementById('tab-graph');
+        var stickyStats = document.getElementById('sticky-stats');
+        if (!stickyStats || !graphTab) return;
+        var isGraphActive = graphTab.classList.contains('active');
+        var originalStats = document.querySelector('.grid.grid-4');
+        if (isGraphActive && originalStats) {
+            var rect = originalStats.getBoundingClientRect();
+            if (rect.bottom < 0) {
+                stickyStats.classList.add('visible');
+            } else {
+                stickyStats.classList.remove('visible');
+            }
+        } else {
+            stickyStats.classList.remove('visible');
+        }
+    });
 
     function initGraph() {
         fetch('/api/graph/' + reportFilename)
@@ -1140,6 +1217,10 @@
                 });
 
                 initResizeHandle();
+
+                if (data.nodes.length > 0) {
+                    fetchGraphNodeDetail(data.nodes[0].id);
+                }
             })
             .catch(function(err) {
                 document.getElementById('graph-container').innerHTML = '<div style="text-align:center;padding:40px;color:var(--red);">Failed to load graph: ' + err.message + '</div>';
@@ -1170,7 +1251,7 @@
 
         var cardCount = container.children.length;
         if (cardCount >= 8) {
-            var oldest = container.firstElementChild;
+            var oldest = container.lastElementChild;
             if (oldest) {
                 var oldestId = oldest.getAttribute('data-node-id');
                 delete graphCardCache[oldestId];
@@ -1181,9 +1262,13 @@
         var card = document.createElement('div');
         card.className = 'graph-func-card';
         card.setAttribute('data-node-id', nodeId);
+        card.setAttribute('draggable', 'true');
         card.innerHTML =
             '<div class="graph-func-header" onclick="toggleGraphCard(\'' + nodeId + '\')">' +
-                '<span class="graph-func-name">\\' + name + '</span>' +
+                '<div style="display:flex;align-items:center;gap:2px;flex:1;min-width:0;">' +
+                    '<span class="graph-func-drag-handle" onclick="event.stopPropagation();">&#8942;&#8942;</span>' +
+                    '<span class="graph-func-name">\\' + name + '</span>' +
+                '</div>' +
                 '<div class="graph-func-controls">' +
                     '<span class="graph-func-collapse-icon">&#9660;</span>' +
                     '<button class="graph-func-close" onclick="event.stopPropagation(); closeGraphCard(\'' + nodeId + '\')">&#10006;</button>' +
@@ -1195,7 +1280,42 @@
                 '</pre>' +
             '</div>';
 
-        container.appendChild(card);
+        card.addEventListener('dragstart', function(e) {
+            dragCard = card;
+            card.classList.add('dragging');
+            e.dataTransfer.effectAllowed = 'move';
+        });
+        card.addEventListener('dragend', function() {
+            card.classList.remove('dragging');
+            var allCards = container.querySelectorAll('.graph-func-card');
+            allCards.forEach(function(c) { c.classList.remove('drag-over'); });
+            dragCard = null;
+        });
+        card.addEventListener('dragover', function(e) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
+            if (dragCard && dragCard !== card) {
+                card.classList.add('drag-over');
+            }
+        });
+        card.addEventListener('dragleave', function() {
+            card.classList.remove('drag-over');
+        });
+        card.addEventListener('drop', function(e) {
+            e.preventDefault();
+            card.classList.remove('drag-over');
+            if (!dragCard || dragCard === card) return;
+            var cards = Array.from(container.children);
+            var dragIdx = cards.indexOf(dragCard);
+            var dropIdx = cards.indexOf(card);
+            if (dragIdx < dropIdx) {
+                container.insertBefore(dragCard, card.nextSibling);
+            } else {
+                container.insertBefore(dragCard, card);
+            }
+        });
+
+        container.insertBefore(card, container.firstChild);
         graphCardCache[nodeId] = card;
         card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
