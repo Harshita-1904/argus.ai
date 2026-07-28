@@ -74,14 +74,13 @@
 <div class="tab-bar">
     <div class="tab active" onclick="switchTab('overview')">Overview</div>
     <div class="tab" onclick="switchTab('ttps')">TTPs &amp; Kill Chain</div>
-    <div class="tab" onclick="switchTab('iocs')">IOCs</div>
+    <div class="tab" onclick="switchTab('iocs')">IOCs &amp; Indicators</div>
     <div class="tab" onclick="switchTab('pe')">Binary Analysis</div>
     <div class="tab" onclick="switchTab('yara')">YARA</div>
     <div class="tab" onclick="switchTab('llm')">LLM Assessment</div>
     {% if report.ghidra_analysis.available %}
     <div class="tab" onclick="switchTab('graph')">Function Graph</div>
     {% endif %}
-    <div class="tab" onclick="switchTab('indicators')">Indicators</div>
 </div>
 
 <div id="tab-overview" class="tab-content active">
@@ -320,6 +319,26 @@
         </div>
     </div>
     {% endif %}
+
+    {% if report.static_indicators %}
+    <div class="card" id="card-indicators">
+        <div class="card-title collapsible" onclick="toggleCollapse('card-indicators')">Static Indicators <span class="collapse-icon">&#9660;</span></div>
+        <div class="collapse-body">
+            {% for ind in report.static_indicators %}
+            <div class="mb-8" style="padding:8px 12px; background:var(--bg-secondary); border-radius:6px;">
+                <span class="badge badge-{{ 'red' if ind.severity in ['critical','high'] else ('yellow' if ind.severity == 'medium' else 'blue') }}" style="min-width:50px;text-align:center">{{ ind.severity|upper }}</span>
+                <span style="margin-left:8px; font-size:13px;">{{ ind.detail }}</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+    {% else %}
+    <div class="card">
+        <div style="text-align:center; padding:40px; color:var(--text-muted);">
+            <p>No static indicators detected.</p>
+        </div>
+    </div>
+    {% endif %}
 </div>
 
 <div id="tab-pe" class="tab-content">
@@ -539,28 +558,6 @@
     </div>
 </div>
 {% endif %}
-
-<div id="tab-indicators" class="tab-content">
-    {% if report.static_indicators %}
-    <div class="card" id="card-indicators">
-        <div class="card-title collapsible" onclick="toggleCollapse('card-indicators')">Static Indicators <span class="collapse-icon">&#9660;</span></div>
-        <div class="collapse-body">
-            {% for ind in report.static_indicators %}
-            <div class="mb-8" style="padding:8px 12px; background:var(--bg-secondary); border-radius:6px;">
-                <span class="badge badge-{{ 'red' if ind.severity in ['critical','high'] else ('yellow' if ind.severity == 'medium' else 'blue') }}" style="min-width:50px;text-align:center">{{ ind.severity|upper }}</span>
-                <span style="margin-left:8px; font-size:13px;">{{ ind.detail }}</span>
-            </div>
-            {% endfor %}
-        </div>
-    </div>
-    {% else %}
-    <div class="card">
-        <div style="text-align:center; padding:40px; color:var(--text-muted);">
-            <p>No static indicators detected.</p>
-        </div>
-    </div>
-    {% endif %}
-</div>
 
 <div id="chat-toggle" onclick="toggleChat()" title="Chat about this report">
     <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
