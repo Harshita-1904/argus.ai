@@ -64,7 +64,7 @@ def _chat_with_llm(filename, user_message, report, api_key, user_id=None):
 
     client = OpenAI(
         api_key=api_key, base_url=LLM_BASE_URL,
-        http_client=httpx.Client(verify=LLM_VERIFY_SSL, timeout=90),
+        http_client=httpx.Client(verify=LLM_VERIFY_SSL, timeout=300),
         max_retries=1,
     )
 
@@ -89,6 +89,74 @@ def _chat_with_llm(filename, user_message, report, api_key, user_id=None):
         return _chat_offline(filename, user_message, report, user_id=user_id)
 
 
+def _stream_chat_with_tools(client, model, messages, tools=None, temperature=0.3, max_tokens=4096):
+    """Stream a chat completion with tool-calling support.
+
+    Streaming keeps the connection alive during the model's thinking phase,
+    avoiding 502 Bad Gateway errors from proxy timeouts.
+
+    Returns (content_str, tool_calls_list) where tool_calls_list is a list of
+    dicts with keys: id, type, function.name, function.arguments.
+    """
+    kwargs = dict(
+        model=model,
+        messages=messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        stream=True,
+    )
+    if tools:
+        kwargs['tools'] = tools
+        kwargs['tool_choice'] = "auto"
+
+    stream = client.chat.completions.create(**kwargs)
+
+    content_parts = []
+    reasoning_parts = []
+    tool_calls_acc = {}
+
+    for chunk in stream:
+        if chunk.choices:
+            delta = chunk.choices[0].delta
+            if delta:
+                if delta.content:
+                    content_parts.append(delta.content)
+                rc = getattr(delta, "reasoning_content", None)
+                if rc:
+                    reasoning_parts.append(rc)
+                if delta.tool_calls:
+                    for tc in delta.tool_calls:
+                        idx = tc.index
+                        if idx not in tool_calls_acc:
+                            tool_calls_acc[idx] = {"id": "", "name": "", "arguments": ""}
+                        if tc.id:
+                            tool_calls_acc[idx]["id"] = tc.id
+                        if tc.function:
+                            if tc.function.name:
+                                tool_calls_acc[idx]["name"] += tc.function.name
+                            if tc.function.arguments:
+                                tool_calls_acc[idx]["arguments"] += tc.function.arguments
+
+    content = "".join(content_parts)
+    if not content and reasoning_parts:
+        content = "".join(reasoning_parts)
+
+    tool_calls = []
+    for idx in sorted(tool_calls_acc.keys()):
+        tc = tool_calls_acc[idx]
+        if tc["name"]:
+            tool_calls.append({
+                "id": tc["id"],
+                "type": "function",
+                "function": {
+                    "name": tc["name"],
+                    "arguments": tc["arguments"],
+                }
+            })
+
+    return content, tool_calls
+
+
 def _run_tool_loop(client, messages, report):
     """Run the LLM with tool-calling support, up to MAX_TOOL_ITERATIONS rounds.
 
@@ -97,24 +165,24 @@ def _run_tool_loop(client, messages, report):
     calls), we return that as the final answer.
     """
     for iteration in range(MAX_TOOL_ITERATIONS):
-        response = client.chat.completions.create(
-            model=CHAT_MODEL,
-            messages=messages,
+        content, tool_calls = _stream_chat_with_tools(
+            client, CHAT_MODEL, messages,
             tools=YARA_TOOLS,
-            tool_choice="auto",
             temperature=0.3,
-            max_tokens=1024,
+            max_tokens=4096,
         )
 
-        msg = response.choices[0].message
+        if tool_calls:
+            messages.append({
+                "role": "assistant",
+                "content": content or None,
+                "tool_calls": tool_calls,
+            })
 
-        if msg.tool_calls:
-            messages.append(msg.model_dump(exclude_none=True))
-
-            for tool_call in msg.tool_calls:
-                func_name = tool_call.function.name
+            for tool_call in tool_calls:
+                func_name = tool_call["function"]["name"]
                 try:
-                    func_args = json.loads(tool_call.function.arguments or "{}")
+                    func_args = json.loads(tool_call["function"]["arguments"] or "{}")
                 except json.JSONDecodeError:
                     func_args = {}
 
@@ -123,27 +191,27 @@ def _run_tool_loop(client, messages, report):
 
                 messages.append({
                     "role": "tool",
-                    "tool_call_id": tool_call.id,
+                    "tool_call_id": tool_call["id"],
                     "content": tool_result,
                 })
 
             continue
 
-        return (msg.content or "").strip()
+        return (content or "").strip()
 
     messages.append({
         "role": "user",
         "content": "Please provide your final answer based on the information gathered so far.",
     })
 
-    response = client.chat.completions.create(
-        model=CHAT_MODEL,
-        messages=messages,
+    content, _ = _stream_chat_with_tools(
+        client, CHAT_MODEL, messages,
+        tools=None,
         temperature=0.3,
-        max_tokens=1024,
+        max_tokens=4096,
     )
 
-    return (response.choices[0].message.content or "").strip()
+    return (content or "").strip()
 
 
 def _load_report(filename):

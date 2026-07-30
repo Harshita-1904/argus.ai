@@ -799,7 +799,7 @@ def create_app():
             client = OpenAI(
                 api_key=api_key,
                 base_url=base_url,
-                http_client=httpx.Client(verify=LLM_VERIFY_SSL, timeout=60),
+                http_client=httpx.Client(verify=LLM_VERIFY_SSL, timeout=120),
                 max_retries=1,
             )
             resp = client.chat.completions.create(
@@ -1395,7 +1395,7 @@ def _run_analysis(job_id, sample_path, skip_ghidra, skip_llm, jobs, is_large_fil
                     except Exception:
                         pass
                     cancel_ev = jobs[job_id].get('cancel_event')
-                    naming_stats = _run_with_cancel(name_functions, cancel_ev, ghidra_json_path, skip_llm=skip_llm)
+                    naming_stats = _run_with_cancel(name_functions, cancel_ev, ghidra_json_path, skip_llm=skip_llm, timeout=600)
                     results['function_naming'] = naming_stats
 
                     jobs[job_id]['step'] = 'Graph Processing'
@@ -1477,7 +1477,7 @@ def _run_analysis(job_id, sample_path, skip_ghidra, skip_llm, jobs, is_large_fil
                                         )
                                         if ghidra_json_path2:
                                             cancel_ev = jobs[job_id].get('cancel_event')
-                                            _run_with_cancel(name_functions, cancel_ev, ghidra_json_path2, skip_llm=skip_llm)
+                                            _run_with_cancel(name_functions, cancel_ev, ghidra_json_path2, skip_llm=skip_llm, timeout=600)
                                             cancel_ev = jobs[job_id].get('cancel_event')
                                             dossier_path2 = _run_in_process(process_pool, process_ghidra_json, cancel_ev, ghidra_json_path2, dossier_output_dir)
                                             if dossier_path2:
@@ -1524,6 +1524,7 @@ def _run_analysis(job_id, sample_path, skip_ghidra, skip_llm, jobs, is_large_fil
                 llm_result = _run_with_cancel(
                     generate_full_report,
                     cancel_ev,
+                    timeout=600,
                     analysis_data=results,
                     dossier_text=dossier_text,
                     packer_analysis=packer_analysis,

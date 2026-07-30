@@ -19,8 +19,8 @@ ENABLE_COMMUNITY_RULES = True
 
 LLM_API_KEY = os.environ.get("GLM_API_KEY", os.environ.get("OPENAI_API_KEY", "sk-B3HzcfHFe5IVfap9k13p-g"))
 LLM_BASE_URL = os.environ.get("LLM_BASE_URL", "https://api.ai.oac/v1")
-LLM_MODEL = os.environ.get("LLM_MODEL", "Basic_no_think")
-CHAT_MODEL = os.environ.get("CHAT_MODEL", "Basic_no_think")
+LLM_MODEL = os.environ.get("LLM_MODEL", "glm-4-flash")
+CHAT_MODEL = os.environ.get("CHAT_MODEL", "glm-4-flash")
 CHAT_MAX_HISTORY = 20
 LLM_VERIFY_SSL = os.environ.get("LLM_VERIFY_SSL", "true").lower() == "true"
 

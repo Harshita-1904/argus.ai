@@ -26,7 +26,7 @@ def _make_openai_client(api_key, base_url):
     return __import__("openai").OpenAI(
         api_key=api_key,
         base_url=base_url,
-        http_client=httpx.Client(verify=LLM_VERIFY_SSL, timeout=90),
+        http_client=httpx.Client(verify=LLM_VERIFY_SSL, timeout=300),
         max_retries=1,
     )
 

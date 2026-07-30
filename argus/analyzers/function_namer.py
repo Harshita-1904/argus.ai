@@ -113,7 +113,7 @@ Respond with JSON only:
         client = OpenAI(
             api_key=api_key,
             base_url=LLM_BASE_URL,
-            http_client=httpx.Client(verify=LLM_VERIFY_SSL, timeout=90),
+            http_client=httpx.Client(verify=LLM_VERIFY_SSL, timeout=300),
             max_retries=1,
         )
         content, reasoning = stream_chat_completion(

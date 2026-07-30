@@ -960,7 +960,7 @@ def llm_packer_analysis(dossier_path, xor_results, static_results, yara_results,
 
     client = __import__("openai").OpenAI(
         api_key=api_key, base_url=LLM_BASE_URL,
-        http_client=httpx.Client(verify=LLM_VERIFY_SSL, timeout=90),
+        http_client=httpx.Client(verify=LLM_VERIFY_SSL, timeout=300),
         max_retries=1,
     )
 
