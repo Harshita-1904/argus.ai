@@ -378,11 +378,15 @@ def scan_with_yara_python(file_path, rules_dir=None):
                 for string in match.strings:
                     unique_identifiers.add(string.identifier)
                     for instance in string.instances:
+                        if len(strings_found) >= 200:
+                            break
                         strings_found.append({
                             "identifier": string.identifier,
                             "offset": hex(instance.offset),
                             "matched_data": instance.matched_data.decode("utf-8", errors="replace")[:100] if instance.matched_data else ""
                         })
+                    if len(strings_found) >= 200:
+                        break
                 total_strings = _rule_string_counts.get(match.rule, 0)
                 if total_strings > 0:
                     match_pct = round(len(unique_identifiers) / total_strings * 100)

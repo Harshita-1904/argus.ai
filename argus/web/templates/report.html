@@ -470,7 +470,7 @@
                             </td>
                             <td class="yara-evidence">
                                 {% set evidence = [] %}
-                                {% for s in m.strings %}
+                                {% for s in m.strings[:500] %}
                                     {% if s.matched_data and '\x00' not in s.matched_data and s.matched_data|length >= 3 %}
                                         {% if s.matched_data not in evidence %}
                                             {% if evidence.append(s.matched_data) %}{% endif %}
