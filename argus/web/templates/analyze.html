@@ -30,25 +30,11 @@
             &#9888; Large file detected — analysis may take longer than usual.
         </div>
     </div>
-
-    <div class="card mt-16">
-        <div class="card-title">Analysis Options</div>
-        <div class="flex gap-16" style="flex-wrap:wrap">
-            <label class="checkbox-row">
-                <input type="checkbox" id="skipGhidra" name="skip_ghidra">
-                Skip Ghidra Decompilation
-            </label>
-            <label class="checkbox-row">
-                <input type="checkbox" id="skipLlm" name="skip_llm">
-                Skip LLM Analysis
-            </label>
-        </div>
-        {% if not ghidra_configured %}
-        <div style="margin-top:12px; padding:10px; background:var(--yellow-bg, #fff3cd); border-radius:6px; color:var(--yellow, #856404);">
-            <strong>Warning:</strong> Ghidra is not configured. Deep decompilation will be skipped. Set <code>GHIDRA_INSTALL_DIR</code> in <a href="/settings">Settings</a>.
-        </div>
-        {% endif %}
+    {% if not ghidra_configured %}
+    <div style="margin-top:12px; padding:10px; background:var(--yellow-bg, #fff3cd); border-radius:6px; color:var(--yellow, #856404);">
+        <strong>Warning:</strong> Ghidra is not configured. Deep decompilation will be skipped. Set <code>GHIDRA_INSTALL_DIR</code> in <a href="/settings">Settings</a>.
     </div>
+    {% endif %}
 </div>
 
 <div id="detail-section" style="display:none">
@@ -171,8 +157,6 @@ function confirmUpload() {
 function uploadFile(file) {
     var formData = new FormData();
     formData.append('file', file);
-    formData.append('skip_ghidra', document.getElementById('skipGhidra').checked);
-    formData.append('skip_llm', document.getElementById('skipLlm').checked);
 
     fetch('/analyze', { method: 'POST', body: formData })
         .then(function(r) { return r.json(); })
