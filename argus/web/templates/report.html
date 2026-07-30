@@ -479,12 +479,12 @@
                                 {% endfor %}
                                 {% if evidence %}
                                     {% for ev in evidence[:3] %}
-                                        <div>{{ ev[:60] }}</div>
+                                        <span class="yara-ev-tag">{{ ev[:60] }}</span>
                                     {% endfor %}
                                     {% if evidence|length > 3 %}
                                         <div class="yara-evidence-extra" id="ev-{{ loop.index }}" style="display:none;">
                                             {% for ev in evidence[3:] %}
-                                            <div>{{ ev[:60] }}</div>
+                                            <span class="yara-ev-tag">{{ ev[:60] }}</span>
                                             {% endfor %}
                                         </div>
                                         <a class="yara-evidence-more" onclick="toggleEvidence('ev-{{ loop.index }}', this)">+{{ evidence|length - 3 }} more</a>
@@ -816,6 +816,26 @@
         font-size: 11px;
         color: var(--text-secondary);
         line-height: 1.8;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        align-items: center;
+    }
+    .yara-ev-tag {
+        display: inline-block;
+        padding: 2px 7px;
+        background: var(--surface-2);
+        border-radius: 4px;
+        font-size: 10px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 140px;
+    }
+    .yara-evidence-extra {
+        display: none;
+        flex-wrap: wrap;
+        gap: 4px;
     }
     .yara-evidence-more {
         font-size: 10px;
@@ -1471,7 +1491,7 @@
     function toggleEvidence(id, link) {
         const el = document.getElementById(id);
         if (el.style.display === 'none') {
-            el.style.display = 'block';
+            el.style.display = 'flex';
             link.textContent = '« Show less';
         } else {
             el.style.display = 'none';
