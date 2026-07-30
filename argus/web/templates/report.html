@@ -433,16 +433,84 @@
     <div class="card" id="card-yara">
         <div class="card-title collapsible" onclick="toggleCollapse('card-yara')">YARA Rule Matches ({{ report.yara_scan.matches|length }}) <span class="collapse-icon">&#9660;</span></div>
         <div class="collapse-body">
-            {% for m in report.yara_scan.matches %}
-            <div class="mb-8" style="padding:10px; background:var(--bg-secondary); border-radius:8px;">
-                <div class="flex-between">
-                    <strong>{{ m.rule }}</strong>
-                    {% if m.meta.severity %}<span class="badge badge-{{ 'red' if m.meta.severity in ['critical','high'] else 'yellow' }}">{{ m.meta.severity }}</span>{% endif %}
-                </div>
-                {% if m.meta.description %}<div class="text-muted text-sm mt-8">{{ m.meta.description }}</div>{% endif %}
-                {% if m.tags %}<div class="mt-8">{% for t in m.tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>{% endif %}
+            <div class="yara-table-wrap">
+                <table class="yara-table">
+                    <thead>
+                        <tr>
+                            <th style="width:25%">Behavior</th>
+                            <th style="width:25%">YARA Rule</th>
+                            <th style="width:35%">Evidence Matched</th>
+                            <th style="width:15%">Match %</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for m in report.yara_scan.matches %}
+                        <tr>
+                            <td class="yara-behavior">
+                                {% if m.meta.description %}
+                                    {{ m.meta.description }}
+                                {% elif m.tags %}
+                                    {% for t in m.tags if t != 'Behavior' %}{{ t }}{% if not loop.last %}, {% endif %}{% endfor %}
+                                {% else %}
+                                    {{ m.rule }}
+                                {% endif %}
+                            </td>
+                            <td>
+                                <div class="yara-rule-name">{{ m.rule }}</div>
+                                {% if m.meta.severity %}
+                                <div style="margin-top:4px">
+                                    <span class="badge badge-{{ 'red' if m.meta.severity in ['critical','high'] else 'yellow' }}">{{ m.meta.severity }}</span>
+                                </div>
+                                {% endif %}
+                                {% if m.source %}
+                                <div style="margin-top:3px; font-size:10px; color:var(--text-muted);">
+                                    {% if m.source == 'both' %}binary + unpacked{% elif m.source == 'decompressed' %}unpacked{% else %}binary{% endif %}
+                                </div>
+                                {% endif %}
+                            </td>
+                            <td class="yara-evidence">
+                                {% set evidence = [] %}
+                                {% for s in m.strings %}
+                                    {% if s.matched_data and '\x00' not in s.matched_data and s.matched_data|length >= 3 %}
+                                        {% if s.matched_data not in evidence %}
+                                            {% if evidence.append(s.matched_data) %}{% endif %}
+                                        {% endif %}
+                                    {% endif %}
+                                {% endfor %}
+                                {% if evidence %}
+                                    {% for ev in evidence[:3] %}
+                                        <div>{{ ev[:60] }}</div>
+                                    {% endfor %}
+                                    {% if evidence|length > 3 %}
+                                        <div class="yara-evidence-more">+{{ evidence|length - 3 }} more</div>
+                                    {% endif %}
+                                {% else %}
+                                    <span style="color:var(--text-muted); font-style:italic;">Condition match</span>
+                                {% endif %}
+                            </td>
+                            <td class="yara-pct-cell">
+                                {% set pct = m.get('match_percentage') %}
+                                {% if pct is not none %}
+                                <div class="yara-pct-bar-wrap">
+                                    <div class="yara-pct-bar">
+                                        <div class="yara-pct-fill {{ 'high' if pct >= 67 else ('mid' if pct >= 34 else 'low') }}"
+                                             style="width:{{ pct }}%"></div>
+                                    </div>
+                                    <span class="yara-pct-text">{{ pct }}%</span>
+                                </div>
+                                {% set total = m.get('total_strings') %}
+                                {% if total %}
+                                <div style="font-size:9px; color:var(--text-muted); margin-top:3px;">{{ total }} strings</div>
+                                {% endif %}
+                                {% else %}
+                                <span style="color:var(--text-muted); font-size:11px;">—</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
             </div>
-            {% endfor %}
         </div>
     </div>
     {% else %}
@@ -694,6 +762,92 @@
     .collapsible:hover { color: var(--accent); }
     .collapse-icon { float: right; font-size: 11px; opacity: 0.6; }
     .collapse-body.collapsed { display: none; }
+
+    /* ── YARA matches table ─────────────────────────────────────── */
+    .yara-table-wrap {
+        overflow-x: auto;
+        border-radius: 8px;
+        border: 0.5px solid var(--border);
+    }
+    .yara-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13px;
+    }
+    .yara-table thead th {
+        text-align: left;
+        font-size: 10px;
+        font-weight: 500;
+        color: var(--text-muted);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        padding: 9px 14px;
+        border-bottom: 0.5px solid var(--border);
+        background: var(--bg-secondary);
+        white-space: nowrap;
+        position: sticky;
+        top: 0;
+    }
+    .yara-table tbody td {
+        padding: 10px 14px;
+        border-bottom: 0.5px solid var(--border);
+        vertical-align: top;
+    }
+    .yara-table tbody tr:last-child td { border-bottom: none; }
+    .yara-table tbody tr:hover { background: var(--surface-2); }
+    .yara-rule-name {
+        font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+        font-size: 12px;
+        color: var(--text-primary);
+        word-break: break-all;
+    }
+    .yara-behavior {
+        font-size: 12px;
+        color: var(--text-secondary);
+        line-height: 1.5;
+    }
+    .yara-evidence {
+        font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+        font-size: 11px;
+        color: var(--text-secondary);
+        line-height: 1.8;
+    }
+    .yara-evidence-more {
+        font-size: 10px;
+        color: var(--text-muted);
+        font-style: italic;
+    }
+    .yara-pct-cell {
+        white-space: nowrap;
+        min-width: 100px;
+    }
+    .yara-pct-bar-wrap {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .yara-pct-bar {
+        width: 60px;
+        height: 5px;
+        background: var(--bg-hover);
+        border-radius: 3px;
+        overflow: hidden;
+        flex-shrink: 0;
+    }
+    .yara-pct-fill {
+        height: 100%;
+        border-radius: 3px;
+        transition: width 0.3s;
+    }
+    .yara-pct-fill.high { background: var(--green); }
+    .yara-pct-fill.mid { background: var(--yellow); }
+    .yara-pct-fill.low { background: var(--red); }
+    .yara-pct-text {
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        color: var(--text-secondary);
+        min-width: 32px;
+    }
 
     /* ── function graph shell ─────────────────────────────────────── */
     .fg-shell {

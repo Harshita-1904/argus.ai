@@ -12,6 +12,7 @@ logger = logging.getLogger(__name__)
 
 _compiled_cache = None
 _compile_lock = threading.Lock()
+_rule_string_counts = {}
 
 YARA_CACHE_DIR = OUTPUT_DIR / "yara_cache"
 YARA_CACHE_FILE = YARA_CACHE_DIR / "compiled.yarac"
@@ -122,6 +123,24 @@ def _extract_rule_fingerprint(body):
 
     fingerprint = hash((tuple(strings), condition))
     return fingerprint, has_short, len(strings)
+
+
+def _parse_rule_string_counts(yar_files):
+    counts = {}
+    for f in yar_files:
+        try:
+            source = f.read_text(errors='ignore')
+            cleaned = _strip_comments(source)
+            rule_bounds = _find_rule_boundaries(cleaned)
+            for rule_name, rule_start, rule_end, brace_start in rule_bounds:
+                if rule_name in counts:
+                    continue
+                body = cleaned[brace_start:rule_end - 1]
+                _, _, str_count = _extract_rule_fingerprint(body)
+                counts[rule_name] = str_count
+        except Exception:
+            continue
+    return counts
 
 
 def _deduplicate_yara_source(source_text, seen_names, seen_fingerprints):
@@ -243,6 +262,9 @@ def _compile_yara_rules(rules_dir=None):
         if not yar_files:
             return None
 
+        global _rule_string_counts
+        _rule_string_counts = _parse_rule_string_counts(yar_files)
+
         try:
             import yara
         except ImportError:
@@ -352,18 +374,27 @@ def scan_with_yara_python(file_path, rules_dir=None):
                 if any(r["rule"] == match.rule for r in results):
                     continue
                 strings_found = []
+                unique_identifiers = set()
                 for string in match.strings:
+                    unique_identifiers.add(string.identifier)
                     for instance in string.instances:
                         strings_found.append({
                             "identifier": string.identifier,
                             "offset": hex(instance.offset),
                             "matched_data": instance.matched_data.decode("utf-8", errors="replace")[:100] if instance.matched_data else ""
                         })
+                total_strings = _rule_string_counts.get(match.rule, 0)
+                if total_strings > 0:
+                    match_pct = round(len(unique_identifiers) / total_strings * 100)
+                else:
+                    match_pct = 100
                 results.append({
                     "rule": match.rule,
                     "tags": match.tags,
                     "meta": match.meta,
                     "strings": strings_found,
+                    "match_percentage": match_pct,
+                    "total_strings": total_strings,
                 })
         return {"matches": results, "error": None}
     except Exception as e:
@@ -375,6 +406,10 @@ def scan_with_yara_cli(file_path, rules_dir=None):
     yar_files = list(Path(rules_dir).glob("*.yar")) + list(Path(rules_dir).glob("*.yara"))
     if not yar_files:
         return {"matches": [], "error": "No YARA rules found"}
+
+    global _rule_string_counts
+    if not _rule_string_counts:
+        _rule_string_counts = _parse_rule_string_counts(yar_files)
 
     results = []
     for yar_file in yar_files:
@@ -397,7 +432,7 @@ def scan_with_yara_cli(file_path, rules_dir=None):
                             meta = json.loads(meta_section)
                         except Exception:
                             pass
-                    results.append({"rule": rule_name, "tags": [], "meta": meta, "strings": []})
+                    results.append({"rule": rule_name, "tags": [], "meta": meta, "strings": [], "match_percentage": None, "total_strings": _rule_string_counts.get(rule_name, 0)})
         except Exception:
             continue
 
@@ -439,12 +474,20 @@ def merge_yara_results(binary_results, decompressed_results):
 
         if b_match and d_match:
             merged_strings = b_match.get("strings", []) + d_match.get("strings", [])
+            unique_ids = set(s["identifier"] for s in merged_strings)
+            total = _rule_string_counts.get(rule_name, 0)
+            if total > 0:
+                pct = round(len(unique_ids) / total * 100)
+            else:
+                pct = 100
             merged.append({
                 "rule": rule_name,
                 "tags": b_match.get("tags", []),
                 "meta": b_match.get("meta", {}),
                 "strings": merged_strings,
                 "source": "both",
+                "match_percentage": pct,
+                "total_strings": total,
             })
         elif b_match:
             m = dict(b_match)
