@@ -518,43 +518,115 @@
 
 {% if report.ghidra_analysis.available %}
 <div id="tab-graph" class="tab-content">
-    <div id="sticky-stats" class="grid grid-4">
-        <div class="stat-card accent">
-            <div class="stat-value">{{ report.family_match_confidence }}</div>
-            <div class="stat-label">Family Match</div>
-        </div>
-        <div class="stat-card green">
-            <div class="stat-value">{% if report.is_benign %}Benign{% else %}{{ report.ttps|length }}{% endif %}</div>
-            <div class="stat-label">{% if report.is_benign %}Status{% else %}TTPs Detected{% endif %}</div>
-        </div>
-        <div class="stat-card yellow">
-            <div class="stat-value">{{ report.obfuscation_detected }}</div>
-            <div class="stat-label">Obfuscation</div>
-        </div>
-        <div class="stat-card {% if report.ghidra_analysis.available %}cyan{% else %}yellow{% endif %}">
-            <div class="stat-value">{% if report.ghidra_analysis.available %}{{ report.obfuscation_details.total_functions|default('N/A') }}{% else %}N/A{% endif %}</div>
-            <div class="stat-label">Ghidra Functions</div>
-        </div>
-    </div>
-    <div class="card">
-        <div class="flex-between mb-16">
-            <h4 class="graph-cards-heading" style="margin-bottom:0">Function Call Graph</h4>
-            <div class="flex gap-8">
-                <input type="text" id="graphSearch" class="input-field" style="width:180px; font-size:12px;" placeholder="Search functions..." oninput="debouncedGraphSearch(this.value)">
-                <button class="btn btn-secondary btn-sm" id="graphFullscreenBtn" onclick="toggleGraphFullscreen()">Fullscreen</button>
+    <div class="fg-shell">
+
+        <div class="fg-toolbar">
+            <div class="fg-title-group">
+                <svg width="22" height="22" viewBox="0 0 22 22" fill="none" aria-hidden="true">
+                    <rect width="22" height="22" rx="5" fill="#0f172a"/>
+                    <polygon points="11,3 19,17 3,17" fill="none" stroke="#6366f1" stroke-width="1.1"/>
+                    <line x1="11" y1="3" x2="11" y2="8" stroke="#6366f1" stroke-width="0.6" opacity="0.5"/>
+                    <line x1="19" y1="17" x2="15" y2="14.5" stroke="#6366f1" stroke-width="0.6" opacity="0.5"/>
+                    <line x1="3" y1="17" x2="7" y2="14.5" stroke="#6366f1" stroke-width="0.6" opacity="0.5"/>
+                    <circle cx="11" cy="3" r="1" fill="#6366f1"/>
+                    <circle cx="19" cy="17" r="1" fill="#6366f1"/>
+                    <circle cx="3" cy="17" r="1" fill="#6366f1"/>
+                    <path d="M6.5 13 Q11 8.5 15.5 13 Q11 16.5 6.5 13" fill="none" stroke="#a5b4fc" stroke-width="0.85"/>
+                    <circle cx="11" cy="13" r="2.5" fill="#6366f1"/>
+                    <circle cx="11" cy="13" r="1.1" fill="#0f172a"/>
+                </svg>
+                <span class="fg-graph-title">Function call graph</span>
+                <div class="fg-stats-row">
+                    <span id="fg-node-count">— nodes</span>
+                    <span class="fg-stats-sep"></span>
+                    <span id="fg-edge-count">— edges</span>
+                </div>
+            </div>
+
+            <div class="fg-controls">
+                <div class="fg-legend">
+                    <div class="fg-leg-item">
+                        <div class="fg-leg-dot" style="background:#ef4444"></div>Hub
+                    </div>
+                    <div class="fg-leg-item">
+                        <div class="fg-leg-dot" style="background:#10b981"></div>Entry
+                    </div>
+                    <div class="fg-leg-item">
+                        <div class="fg-leg-dot" style="background:#6366f1"></div>Regular
+                    </div>
+                </div>
+
+                <div class="fg-search-wrap">
+                    <i class="ti ti-search" aria-hidden="true"></i>
+                    <input id="graphSearchInput"
+                           placeholder="Search functions…"
+                           oninput="searchGraphNodes(this.value)"/>
+                </div>
+
+                <button class="fg-btn" onclick="fitGraph()" title="Fit all nodes in view">
+                    <i class="ti ti-arrows-minimize" aria-hidden="true"></i>Fit
+                </button>
+                <button class="fg-btn" onclick="togglePhysics()" title="Toggle physics simulation" id="physicsBtn">
+                    <i class="ti ti-atom" aria-hidden="true"></i>Physics
+                </button>
+                <button class="fg-btn fg-btn-accent" onclick="toggleGraphFullscreen()" title="Fullscreen">
+                    <i class="ti ti-arrows-maximize" aria-hidden="true"></i>Fullscreen
+                </button>
             </div>
         </div>
-        <div id="graph-stats" class="text-muted text-sm mb-16"></div>
-        <div style="margin-bottom:12px; padding:10px 14px; background:var(--yellow-bg); border:1px solid var(--yellow); border-radius:6px; color:var(--yellow); font-size:13px;"><strong>Static Analysis Only:</strong> This graph shows statically reconstructed call relationships from decompiled code. 
-            For deep behavioral analysis (runtime API traces, dynamic resolution, obfuscated calls), use dynamic analysis (sandbox execution).</div>
-        <div id="graph-warning" style="display:none; margin-bottom:12px; padding:10px; background:var(--yellow-bg); border-radius:6px; color:var(--yellow); font-size:13px;">
-            Large graph detected — physics simulation may take a few seconds to stabilize.
+
+        <div class="fg-warning-bar">
+            <i class="ti ti-info-circle" aria-hidden="true"></i>
+            <span>
+                <strong>Static analysis only.</strong>
+                This graph shows statically reconstructed call relationships from decompiled code.
+                For runtime API traces and dynamic resolution, use sandbox execution.
+            </span>
         </div>
-        <div id="graph-container" style="height:500px; border:1px solid var(--border); border-radius:8px; background:var(--bg-primary);"></div>
-        <div id="graph-resize-handle" class="graph-resize-handle"></div>
-        <button id="graphExitFullscreenBtn" class="btn btn-secondary btn-sm" style="display:none; position:fixed; top:16px; right:16px; z-index:1001;" onclick="toggleGraphFullscreen()">&#10006; Exit Fullscreen</button>
-        <h4 class="graph-cards-heading">Function Details</h4>
-        <div id="graph-node-cards" class="graph-node-cards"></div>
+
+        <div id="graph-container">
+            <span class="fg-node-label" id="graphNodeLabel"></span>
+            <div class="fg-zoom-controls">
+                <button class="fg-zoom-btn" onclick="zoomGraph(1.2)" title="Zoom in">+</button>
+                <button class="fg-zoom-btn" onclick="zoomGraph(0.8)" title="Zoom out">−</button>
+                <button class="fg-zoom-btn wide" onclick="fitGraph()">Reset</button>
+            </div>
+        </div>
+
+        <div class="fg-drag-handle" id="fgDragHandle" title="Drag to resize panels">
+            <div class="fg-drag-handle-dots">
+                <div class="fg-drag-dot"></div>
+                <div class="fg-drag-dot"></div>
+                <div class="fg-drag-dot"></div>
+                <div class="fg-drag-dot"></div>
+                <div class="fg-drag-dot"></div>
+            </div>
+        </div>
+
+        <div class="fg-detail-panel" id="fgDetailPanel">
+            <div class="fg-panel-header">
+                <div class="fg-panel-title-wrap">
+                    <span class="fg-panel-title-text">Function details</span>
+                    <span class="fg-fn-badge" id="fgFnBadge">0 functions</span>
+                </div>
+                <div class="fg-panel-btns">
+                    <button class="fg-panel-btn" onclick="collapseAllFnCards()">Collapse all</button>
+                    <button class="fg-panel-btn danger" onclick="clearAllFunctionDetails()">Clear all</button>
+                </div>
+            </div>
+
+            <div class="fg-empty-state" id="fgEmptyState">
+                <svg width="28" height="28" viewBox="0 0 28 28" fill="none" aria-hidden="true">
+                    <polygon points="14,3 25,23 3,23" fill="none" stroke="#252540" stroke-width="1.2"/>
+                    <path d="M8 18 Q14 12 20 18 Q14 22 8 18" fill="none" stroke="#252540" stroke-width="1"/>
+                    <circle cx="14" cy="18" r="3" fill="none" stroke="#252540" stroke-width="1"/>
+                </svg>
+                <span>Click any node to view its decompiled code</span>
+            </div>
+
+            <div class="fg-card-list" id="fgCardList"></div>
+        </div>
+
     </div>
 </div>
 {% endif %}
@@ -623,77 +695,382 @@
     .collapse-icon { float: right; font-size: 11px; opacity: 0.6; }
     .collapse-body.collapsed { display: none; }
 
-    .graph-resize-handle {
-        height: 6px; margin: 4px auto 0; width: 60px; cursor: ns-resize;
-        background: var(--border); border-radius: 3px;
-        transition: background 0.15s;
+    /* ── function graph shell ─────────────────────────────────────── */
+    .fg-shell {
+        display: flex;
+        flex-direction: column;
+        border: 0.5px solid rgba(255,255,255,0.07);
+        border-radius: 12px;
+        overflow: hidden;
+        background: #0a0a12;
+        margin-bottom: 20px;
     }
-    .graph-resize-handle:hover { background: var(--accent); }
 
-    .graph-cards-heading {
-        display: inline-block;
-        margin-top: 16px;
-        margin-bottom: 8px;
-        padding: 6px 18px;
-        background: transparent;
-        border: 2px solid #3b82f6;
-        border-radius: 999px;
+    /* ── top toolbar ─────────────────────────────────────────────── */
+    .fg-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 14px;
+        background: #0e0e1a;
+        border-bottom: 0.5px solid rgba(255,255,255,0.07);
+        flex-shrink: 0;
+        gap: 12px;
+        flex-wrap: wrap;
+    }
+    .fg-title-group {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+    .fg-graph-title {
+        font-size: 13px;
+        font-weight: 500;
+        color: #f0f0f4;
+    }
+    .fg-stats-row {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+        color: #505070;
+    }
+    .fg-stats-sep {
+        width: 1px;
+        height: 10px;
+        background: rgba(255,255,255,0.08);
+    }
+    .fg-controls {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+    }
+    .fg-search-wrap {
+        display: flex;
+        align-items: center;
+        gap: 0;
+        background: rgba(255,255,255,0.04);
+        border: 0.5px solid rgba(255,255,255,0.1);
+        border-radius: 7px;
+        padding: 0 10px;
+        height: 30px;
+        width: 190px;
+    }
+    .fg-search-wrap i {
+        font-size: 13px;
+        color: #404060;
+        margin-right: 6px;
+        pointer-events: none;
+    }
+    .fg-search-wrap input {
+        background: none;
+        border: none;
+        outline: none;
+        font-size: 12px;
+        color: #f0f0f4;
+        width: 100%;
+        font-family: inherit;
+    }
+    .fg-search-wrap input::placeholder { color: #404060; }
+    .fg-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 0 11px;
+        height: 30px;
+        font-size: 11px;
+        border-radius: 7px;
+        border: 0.5px solid rgba(255,255,255,0.1);
+        background: rgba(255,255,255,0.04);
+        color: #8888aa;
+        cursor: pointer;
+        white-space: nowrap;
+        font-family: inherit;
+        transition: background 0.12s, color 0.12s;
+    }
+    .fg-btn:hover {
+        background: rgba(255,255,255,0.08);
+        color: #f0f0f4;
+    }
+    .fg-btn.fg-btn-accent {
+        background: rgba(99,102,241,0.12);
+        border-color: rgba(99,102,241,0.3);
+        color: #a5b4fc;
+    }
+    .fg-btn.fg-btn-accent:hover { background: rgba(99,102,241,0.2); }
+    .fg-btn i { font-size: 13px; }
+
+    /* ── legend ──────────────────────────────────────────────────── */
+    .fg-legend {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 0 2px;
+    }
+    .fg-leg-item {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 10px;
+        color: #505070;
+    }
+    .fg-leg-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        flex-shrink: 0;
+    }
+
+    /* ── static analysis warning ─────────────────────────────────── */
+    .fg-warning-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 14px;
+        background: rgba(245,158,11,0.07);
+        border-bottom: 0.5px solid rgba(245,158,11,0.18);
+        flex-shrink: 0;
+    }
+    .fg-warning-bar i {
+        font-size: 13px;
+        color: #f59e0b;
+        flex-shrink: 0;
+    }
+    .fg-warning-bar span {
+        font-size: 11px;
+        color: #a07530;
+        line-height: 1.4;
+    }
+    .fg-warning-bar strong { color: #f59e0b; font-weight: 500; }
+
+    /* ── graph canvas container ──────────────────────────────────── */
+    #graph-container {
+        position: relative;
+        background: #07070e;
+        flex-shrink: 0;
+        overflow: hidden;
+        height: 360px;
+    }
+
+    .fg-zoom-controls {
+        position: absolute;
+        bottom: 12px;
+        right: 12px;
+        display: flex;
+        gap: 4px;
+        z-index: 5;
+    }
+    .fg-zoom-btn {
+        width: 28px;
+        height: 28px;
+        background: rgba(13,13,26,0.9);
+        border: 0.5px solid rgba(255,255,255,0.1);
+        border-radius: 6px;
+        color: #8888aa;
         font-size: 15px;
-        font-weight: 400;
-        color: #ffffff;
-        letter-spacing: 0.3px;
-        text-transform: uppercase;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: inherit;
+        transition: background 0.12s, color 0.12s;
     }
-    .graph-node-cards { margin-top: 0; }
+    .fg-zoom-btn:hover {
+        background: rgba(99,102,241,0.18);
+        color: #a5b4fc;
+        border-color: rgba(99,102,241,0.35);
+    }
+    .fg-zoom-btn.wide { width: auto; padding: 0 10px; font-size: 11px; }
 
-    .graph-func-card {
-        border: 1px solid var(--border); border-radius: 8px;
-        background: var(--bg-secondary); margin-bottom: 8px; overflow: hidden;
+    .fg-node-label {
+        position: absolute;
+        top: 10px;
+        left: 14px;
+        font-size: 10px;
+        color: #404060;
+        font-variant-numeric: tabular-nums;
+        pointer-events: none;
+        z-index: 5;
     }
-    .graph-func-card.dragging { opacity: 0.4; }
-    .graph-func-card.drag-over { border-color: var(--accent); border-top: 3px solid var(--accent); }
-    .graph-func-drag-handle {
-        cursor: grab; padding: 0 6px; font-size: 14px; color: var(--text-muted);
-        user-select: none; flex-shrink: 0;
-    }
-    .graph-func-drag-handle:active { cursor: grabbing; }
-    .graph-func-header {
-        display: flex; align-items: center; justify-content: space-between;
-        padding: 8px 12px; cursor: pointer; user-select: none; gap: 4px;
-    }
-    .graph-func-header:hover { color: var(--accent); }
-    .graph-func-name { font-family: monospace; font-size: 13px; font-weight: 600; }
-    .graph-func-controls { display: flex; gap: 8px; align-items: center; }
-    .graph-func-collapse-icon { font-size: 11px; opacity: 0.6; }
-    .graph-func-close {
-        background: none; border: none; color: var(--text-muted);
-        cursor: pointer; font-size: 14px; padding: 0 4px; border-radius: 3px;
-    }
-    .graph-func-close:hover { color: var(--red); }
-    .graph-func-body { padding: 0 12px 8px; }
-    .graph-func-body.collapsed { display: none; }
 
-    #sticky-stats {
-        position: fixed;
-        top: 0;
-        left: 50%;
-        transform: translateX(-50%);
-        width: 65%;
-        z-index: 1000;
+    /* ── drag handle ─────────────────────────────────────────────── */
+    .fg-drag-handle {
+        height: 7px;
+        background: #0e0e1a;
+        border-top: 0.5px solid rgba(99,102,241,0.2);
+        border-bottom: 0.5px solid rgba(99,102,241,0.2);
+        cursor: row-resize;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: background 0.15s;
+        user-select: none;
+        position: relative;
+        z-index: 10;
+    }
+    .fg-drag-handle:hover,
+    .fg-drag-handle.dragging { background: rgba(99,102,241,0.12); }
+    .fg-drag-handle-dots {
+        display: flex;
+        gap: 3px;
+        pointer-events: none;
+    }
+    .fg-drag-dot {
+        width: 3px;
+        height: 3px;
+        border-radius: 50%;
+        background: rgba(99,102,241,0.4);
+    }
+
+    /* ── function detail panel ───────────────────────────────────── */
+    .fg-detail-panel {
+        background: #080810;
+        flex-shrink: 0;
+        display: flex;
+        flex-direction: column;
+        height: 280px;
+        min-height: 80px;
+        max-height: 520px;
+        overflow: hidden;
+        transition: height 0s;
+    }
+    .fg-panel-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 9px 14px;
+        background: #0c0c18;
+        border-bottom: 0.5px solid rgba(255,255,255,0.06);
+        flex-shrink: 0;
+    }
+    .fg-panel-title-wrap {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+    .fg-panel-title-text {
+        font-size: 12px;
+        font-weight: 500;
+        color: #f0f0f4;
+    }
+    .fg-fn-badge {
+        font-size: 10px;
+        color: #404060;
+        background: rgba(255,255,255,0.04);
+        border: 0.5px solid rgba(255,255,255,0.07);
+        padding: 1px 8px;
+        border-radius: 10px;
+    }
+    .fg-panel-btns { display: flex; gap: 6px; }
+    .fg-panel-btn {
+        font-size: 10px;
+        padding: 3px 9px;
+        border-radius: 5px;
+        border: 0.5px solid rgba(255,255,255,0.08);
+        background: transparent;
+        color: #505070;
+        cursor: pointer;
+        font-family: inherit;
+        transition: background 0.1s, color 0.1s;
+    }
+    .fg-panel-btn:hover { background: rgba(255,255,255,0.05); color: #8888aa; }
+    .fg-panel-btn.danger {
+        border-color: rgba(239,68,68,0.2);
+        color: #ef4444;
+        background: rgba(239,68,68,0.06);
+    }
+    .fg-panel-btn.danger:hover { background: rgba(239,68,68,0.14); }
+
+    .fg-empty-state {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-direction: column;
+        gap: 8px;
+        color: #252540;
+        padding: 20px;
+    }
+    .fg-empty-state i { font-size: 28px; }
+    .fg-empty-state span { font-size: 12px; }
+
+    .fg-card-list {
+        flex: 1;
+        overflow-y: auto;
+        padding: 8px;
         display: none;
-        padding: 12px 16px;
-        background: var(--bg-secondary);
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+        flex-direction: column;
+        gap: 5px;
     }
-    #sticky-stats.visible { display: grid; }
+    .fg-card-list::-webkit-scrollbar { width: 3px; }
+    .fg-card-list::-webkit-scrollbar-thumb { background: #1a1a2a; border-radius: 2px; }
 
-    @keyframes flashBlue {
-        0% { background: rgba(59, 130, 246, 0.4); }
-        100% { background: var(--bg-secondary); }
+    .fn-card {
+        background: #0f0f1e;
+        border: 0.5px solid rgba(255,255,255,0.07);
+        border-radius: 8px;
+        overflow: hidden;
+        transition: border-color 0.18s;
+        flex-shrink: 0;
     }
-    .graph-func-card.flash { animation: flashBlue 1.5s ease-out; }
+    .fn-card:hover { border-color: rgba(99,102,241,0.28); }
+    .fn-card.fn-flash { border-color: #6366f1; }
+
+    .fn-card-header {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 11px;
+        background: #13131f;
+        border-bottom: 0.5px solid rgba(255,255,255,0.05);
+        cursor: pointer;
+        user-select: none;
+    }
+    .fn-card-header:hover { background: #16162a; }
+    .fn-drag-grip { color: #303050; font-size: 12px; cursor: grab; flex-shrink: 0; }
+    .fn-card-name {
+        font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+        font-size: 12px;
+        color: #a5b4fc;
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .fn-card-toggle { font-size: 10px; color: #404060; width: 12px; text-align: center; flex-shrink: 0; }
+    .fn-card-remove {
+        font-size: 10px;
+        padding: 1px 6px;
+        background: transparent;
+        border: 0.5px solid rgba(255,255,255,0.07);
+        border-radius: 4px;
+        color: #404060;
+        cursor: pointer;
+        flex-shrink: 0;
+        font-family: inherit;
+        transition: border-color 0.1s, color 0.1s;
+    }
+    .fn-card-remove:hover { border-color: rgba(239,68,68,0.35); color: #ef4444; }
+
+    .fn-card-body {
+        margin: 0;
+        padding: 10px 12px;
+        font-family: 'SF Mono', 'Fira Code', 'Cascadia Code', monospace;
+        font-size: 11px;
+        color: #7070a0;
+        line-height: 1.7;
+        overflow-x: auto;
+        overflow-y: auto;
+        max-height: 200px;
+        white-space: pre;
+        background: #08080f;
+        border: none;
+    }
+    .fn-card-body::-webkit-scrollbar { height: 3px; width: 3px; }
+    .fn-card-body::-webkit-scrollbar-thumb { background: #1a1a2a; border-radius: 2px; }
+    .fn-card-body.loading { color: #303050; font-style: italic; }
 
     .copy-btn {
         background: none; border: none; color: var(--text-muted);
@@ -900,10 +1277,6 @@
         margin-right: 4px;
     }
 
-    #graph-container.fullscreen {
-        position: fixed; top: 0; left: 240px; right: 0; bottom: 0;
-        z-index: 999; height: auto !important; border-radius: 0; border: none;
-    }
 </style>
 
 {% if report.ghidra_analysis.available %}
@@ -920,8 +1293,6 @@
         document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
         document.getElementById('tab-' + tabName).classList.add('active');
         event.target.classList.add('active');
-        var stickyStats = document.getElementById('sticky-stats');
-        if (stickyStats) stickyStats.classList.remove('visible');
     }
 
     function toggleCollapse(cardId) {
@@ -1091,380 +1462,321 @@
     }
 
     {% if report.ghidra_analysis.available %}
-    var graphNetwork = null;
-    var graphNodes = null;
-    var graphEdges = null;
-    var allNodeIds = [];
-    var graphNeighbors = {};
-    var graphLabels = {};
-    var graphNodeEdges = {};
-    var graphCardCache = {};
-    var dragCard = null;
-    var graphSearchTimer = null;
+    var _gNodes     = null;
+    var _gEdges     = null;
+    var _gNetwork   = null;
+    var _gPhysicsOn = false;
+    var _loadedIds  = new Set();
+    var MAX_CARDS   = 8;
 
-    window.addEventListener('scroll', function() {
-        var graphTab = document.getElementById('tab-graph');
-        var stickyStats = document.getElementById('sticky-stats');
-        if (!stickyStats || !graphTab) return;
-        var isGraphActive = graphTab.classList.contains('active');
-        var originalStats = document.querySelector('.grid.grid-4');
-        if (isGraphActive && originalStats) {
-            var rect = originalStats.getBoundingClientRect();
-            if (rect.bottom < 0) {
-                stickyStats.classList.add('visible');
-            } else {
-                stickyStats.classList.remove('visible');
-            }
-        } else {
-            stickyStats.classList.remove('visible');
-        }
-    });
+    function initFunctionGraph() {
+        if (typeof reportFilename === 'undefined') return;
 
-    function initGraph() {
         fetch('/api/graph/' + reportFilename)
             .then(function(r) { return r.json(); })
             .then(function(data) {
                 if (data.error) {
-                    document.getElementById('graph-container').innerHTML = '<div style="text-align:center;padding:40px;color:var(--text-muted);">' + data.error + '</div>';
+                    document.getElementById('graph-container').innerHTML =
+                        '<div style="text-align:center;padding:40px;color:#505070;">' + data.error + '</div>';
                     return;
                 }
 
-                document.getElementById('graph-stats').textContent =
-                    data.stats.node_count + ' nodes | ' + data.stats.edge_count + ' edges';
+                document.getElementById('fg-node-count').textContent =
+                    data.stats.node_count.toLocaleString() + ' nodes';
+                document.getElementById('fg-edge-count').textContent =
+                    data.stats.edge_count.toLocaleString() + ' edges';
+                document.getElementById('graphNodeLabel').textContent =
+                    data.stats.node_count + ' nodes rendered';
 
-                if (data.stats.node_count > 500) {
-                    document.getElementById('graph-warning').style.display = 'block';
-                }
-
-                graphNodes = new vis.DataSet(data.nodes.map(function(n) {
-                    var color = '#3b82f6';
-                    if (n.degree > 5) color = '#ef4444';
-                    else if (n.in_degree === 0) color = '#10b981';
+                _gNodes = new vis.DataSet(data.nodes.map(function(n) {
+                    var color = n.out_degree > 5 ? '#ef4444'
+                              : n.in_degree  === 0 ? '#10b981'
+                              : '#6366f1';
                     return {
-                        id: n.id,
-                        label: n.name,
-                        title: n.name + '\nDegree: ' + n.degree + ' (in: ' + n.in_degree + ', out: ' + n.out_degree + ')',
-                        color: { background: color, border: color },
-                        font: { color: '#ffffff', size: 11 },
-                        size: Math.max(10, Math.min(40, 10 + n.out_degree * 3)),
+                        id: n.id, label: n.name || n.id,
+                        color: { background: color, border: color,
+                                 highlight: { background: '#f59e0b', border: '#f59e0b' } },
+                        font:  { color: '#ffffff', size: 11 },
+                        size:  Math.max(8, Math.min(28, 8 + (n.out_degree || 0) * 2.5)),
+                        title: (n.name || n.id) + '\nin: ' + (n.in_degree || 0) +
+                               '  out: ' + (n.out_degree || 0),
                         _origColor: color,
                     };
                 }));
 
-                graphEdges = new vis.DataSet(data.edges.map(function(e, i) {
+                _gEdges = new vis.DataSet(data.edges.map(function(e, i) {
                     return {
-                        id: 'e_' + i,
-                        from: e.src,
-                        to: e.dst,
+                        id: i, from: e.src || e.from, to: e.dst || e.to,
                         arrows: 'to',
-                        color: { color: '#4b5563', opacity: 0.6 },
-                        width: 1
+                        color: { color: 'rgba(99,102,241,0.18)', highlight: '#f59e0b' },
+                        smooth: { type: 'dynamic' },
                     };
                 }));
 
-                allNodeIds = data.nodes.map(function(n) { return n.id; });
-
-                graphLabels = {};
-                data.nodes.forEach(function(n) {
-                    graphLabels[n.id] = (n.name || n.id).toLowerCase();
-                });
-
-                graphNeighbors = {};
-                graphNodeEdges = {};
-                data.edges.forEach(function(e, i) {
-                    var eid = 'e_' + i;
-                    if (!graphNeighbors[e.src]) graphNeighbors[e.src] = {};
-                    if (!graphNeighbors[e.dst]) graphNeighbors[e.dst] = {};
-                    graphNeighbors[e.src][e.dst] = true;
-                    graphNeighbors[e.dst][e.src] = true;
-                    if (!graphNodeEdges[e.src]) graphNodeEdges[e.src] = [];
-                    if (!graphNodeEdges[e.dst]) graphNodeEdges[e.dst] = [];
-                    graphNodeEdges[e.src].push(eid);
-                    graphNodeEdges[e.dst].push(eid);
-                });
-
-                var container = document.getElementById('graph-container');
-                var stabIterations = data.stats.node_count > 500 ? 300 : 600;
-                var options = {
-                    physics: {
-                        stabilization: { iterations: stabIterations, updateInterval: 50 },
-                        barnesHut: { gravitationalConstant: -2000, springLength: 100 },
-                        timestep: 0.25,
-                        maxVelocity: 25,
-                        velocityDecay: 0.6,
-                    },
-                    interaction: { hover: true, tooltipDelay: 100 },
-                    layout: { improvedLayout: data.stats.node_count <= 500 },
-                };
-
-                graphNetwork = new vis.Network(container, { nodes: graphNodes, edges: graphEdges }, options);
-
-                graphNetwork.once('stabilized', function() {
-                    graphNetwork.setOptions({ physics: false });
-                });
-
-                graphNetwork.on('click', function(params) {
-                    if (params.nodes.length > 0) {
-                        var nodeId = params.nodes[0];
-                        highlightNodeConnections(nodeId);
-                        fetchGraphNodeDetail(nodeId);
-                    } else {
-                        resetGraphHighlight();
+                _gNetwork = new vis.Network(
+                    document.getElementById('graph-container'),
+                    { nodes: _gNodes, edges: _gEdges },
+                    {
+                        physics: {
+                            stabilization: { iterations: 1000, updateInterval: 80 },
+                            timestep: 0.25,
+                            maxVelocity: 25,
+                            velocityDecay: 0.6,
+                            barnesHut: {
+                                gravitationalConstant: -3500,
+                                springLength: 180,
+                                springConstant: 0.04,
+                                damping: 0.09,
+                            },
+                        },
+                        interaction: { hover: true, tooltipDelay: 80 },
+                        layout: { improvedLayout: data.stats.node_count <= 500 },
                     }
+                );
+
+                _gNetwork.once('stabilizationIterationsDone', function() {
+                    _gNetwork.setOptions({ physics: false });
+                    _gPhysicsOn = false;
                 });
 
-                initResizeHandle();
-
-                if (data.nodes.length > 0) {
-                    fetchGraphNodeDetail(data.nodes[0].id);
-                }
+                _gNetwork.on('click', function(params) {
+                    if (params.nodes.length > 0) loadFnDetail(params.nodes[0]);
+                });
             })
             .catch(function(err) {
-                document.getElementById('graph-container').innerHTML = '<div style="text-align:center;padding:40px;color:var(--red);">Failed to load graph: ' + err.message + '</div>';
+                document.getElementById('graph-container').innerHTML =
+                    '<div style="text-align:center;padding:40px;color:#ef4444;">Failed to load graph: ' + err.message + '</div>';
             });
     }
 
-    function fetchGraphNodeDetail(nodeId) {
-        var existingCard = graphCardCache[nodeId];
-        if (existingCard) {
-            existingCard.classList.remove('flash');
-            void existingCard.offsetWidth;
-            existingCard.classList.add('flash');
-            existingCard.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    function loadFnDetail(nodeId) {
+        if (_loadedIds.has(nodeId)) {
+            var el = document.getElementById('fn-card-' + nodeId);
+            if (el) {
+                el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                el.classList.add('fn-flash');
+                setTimeout(function() { el.classList.remove('fn-flash'); }, 700);
+            }
             return;
         }
+
+        _showCardList();
+
+        var list = document.getElementById('fgCardList');
+        var cards = list.querySelectorAll('.fn-card');
+        if (cards.length >= MAX_CARDS) {
+            var oldest = cards[0];
+            _loadedIds.delete(parseInt(oldest.getAttribute('data-node-id')));
+            oldest.remove();
+        }
+
+        var card = _buildCard(nodeId, null, null, true);
+        list.appendChild(card);
+        _loadedIds.add(nodeId);
+        _updateBadge();
+        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
         fetch('/api/graph/' + reportFilename + '/node/' + nodeId)
             .then(function(r) { return r.json(); })
             .then(function(data) {
                 if (data.error) return;
-                addGraphNodeCard(nodeId, data.name, data.code || '(no decompiled code available)');
+                var real = _buildCard(nodeId, data.name, data.code, false);
+                card.replaceWith(real);
+                _updateBadge();
             })
-            .catch(function() {});
+            .catch(function(err) {
+                var b = card.querySelector('.fn-card-body');
+                if (b) { b.textContent = '⚠ Error: ' + err.message; b.classList.remove('loading'); }
+            });
     }
 
-    function addGraphNodeCard(nodeId, name, code) {
-        var container = document.getElementById('graph-node-cards');
-
-        var cardCount = container.children.length;
-        if (cardCount >= 8) {
-            var oldest = container.lastElementChild;
-            if (oldest) {
-                var oldestId = oldest.getAttribute('data-node-id');
-                delete graphCardCache[oldestId];
-                container.removeChild(oldest);
-            }
-        }
-
+    function _buildCard(nodeId, name, code, isLoading) {
         var card = document.createElement('div');
-        card.className = 'graph-func-card';
+        card.className = 'fn-card';
+        card.id = 'fn-card-' + nodeId;
         card.setAttribute('data-node-id', nodeId);
-        card.setAttribute('draggable', 'true');
-        card.innerHTML =
-            '<div class="graph-func-header" onclick="toggleGraphCard(\'' + nodeId + '\')">' +
-                '<div style="display:flex;align-items:center;gap:2px;flex:1;min-width:0;">' +
-                    '<span class="graph-func-drag-handle" onclick="event.stopPropagation();">&#8942;&#8942;</span>' +
-                    '<span class="graph-func-name">\\' + name + '</span>' +
-                '</div>' +
-                '<div class="graph-func-controls">' +
-                    '<span class="graph-func-collapse-icon">&#9660;</span>' +
-                    '<button class="graph-func-close" onclick="event.stopPropagation(); closeGraphCard(\'' + nodeId + '\')">&#10006;</button>' +
-                '</div>' +
-            '</div>' +
-            '<div class="graph-func-body">' +
-                '<pre class="yara-code" style="max-height:300px; overflow:auto;">' +
-                    escapeHtml(code) +
-                '</pre>' +
-            '</div>';
 
-        card.addEventListener('dragstart', function(e) {
-            dragCard = card;
-            card.classList.add('dragging');
-            e.dataTransfer.effectAllowed = 'move';
-        });
-        card.addEventListener('dragend', function() {
-            card.classList.remove('dragging');
-            var allCards = container.querySelectorAll('.graph-func-card');
-            allCards.forEach(function(c) { c.classList.remove('drag-over'); });
-            dragCard = null;
-        });
-        card.addEventListener('dragover', function(e) {
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'move';
-            if (dragCard && dragCard !== card) {
-                card.classList.add('drag-over');
+        var header = document.createElement('div');
+        header.className = 'fn-card-header';
+
+        var grip = document.createElement('span');
+        grip.className = 'fn-drag-grip';
+        grip.textContent = '⠿';
+        grip.title = 'Drag to reorder';
+
+        var nameEl = document.createElement('span');
+        nameEl.className = 'fn-card-name';
+        nameEl.textContent = isLoading ? ('node ' + nodeId + '…') : ('\\' + (name || 'node ' + nodeId));
+
+        var toggle = document.createElement('span');
+        toggle.className = 'fn-card-toggle';
+        toggle.textContent = '▾';
+
+        var remove = document.createElement('button');
+        remove.className = 'fn-card-remove';
+        remove.textContent = '✕';
+        remove.title = 'Remove';
+        remove.onclick = function(e) {
+            e.stopPropagation();
+            _loadedIds.delete(nodeId);
+            card.remove();
+            _updateBadge();
+            if (!document.getElementById('fgCardList').querySelector('.fn-card')) {
+                _showEmptyState();
             }
+        };
+
+        header.appendChild(grip);
+        header.appendChild(nameEl);
+        header.appendChild(toggle);
+        header.appendChild(remove);
+
+        var body = document.createElement('pre');
+        body.className = 'fn-card-body' + (isLoading ? ' loading' : '');
+        body.textContent = isLoading
+            ? 'Fetching decompiled code…'
+            : (code || '(no decompiled code available)');
+
+        var collapsed = false;
+        header.addEventListener('click', function() {
+            collapsed = !collapsed;
+            body.style.display = collapsed ? 'none' : 'block';
+            toggle.textContent = collapsed ? '▸' : '▾';
         });
-        card.addEventListener('dragleave', function() {
-            card.classList.remove('drag-over');
-        });
-        card.addEventListener('drop', function(e) {
-            e.preventDefault();
-            card.classList.remove('drag-over');
-            if (!dragCard || dragCard === card) return;
-            var cards = Array.from(container.children);
-            var dragIdx = cards.indexOf(dragCard);
-            var dropIdx = cards.indexOf(card);
-            if (dragIdx < dropIdx) {
-                container.insertBefore(dragCard, card.nextSibling);
-            } else {
-                container.insertBefore(dragCard, card);
-            }
-        });
 
-        container.insertBefore(card, container.firstChild);
-        graphCardCache[nodeId] = card;
-        card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        card.appendChild(header);
+        card.appendChild(body);
+        return card;
     }
 
-    function toggleGraphCard(nodeId) {
-        var card = graphCardCache[nodeId];
-        if (!card) return;
-        var body = card.querySelector('.graph-func-body');
-        var icon = card.querySelector('.graph-func-collapse-icon');
-        body.classList.toggle('collapsed');
-        icon.innerHTML = body.classList.contains('collapsed') ? '&#9654;' : '&#9660;';
+    function _showCardList() {
+        document.getElementById('fgEmptyState').style.display = 'none';
+        var list = document.getElementById('fgCardList');
+        list.style.display = 'flex';
+    }
+    function _showEmptyState() {
+        document.getElementById('fgEmptyState').style.display = 'flex';
+        document.getElementById('fgCardList').style.display = 'none';
+    }
+    function _updateBadge() {
+        var n = document.getElementById('fgCardList').querySelectorAll('.fn-card').length;
+        document.getElementById('fgFnBadge').textContent =
+            n + (n === 1 ? ' function' : ' functions');
+    }
+    function clearAllFunctionDetails() {
+        document.getElementById('fgCardList').innerHTML = '';
+        _loadedIds.clear();
+        _updateBadge();
+        _showEmptyState();
+    }
+    function collapseAllFnCards() {
+        document.querySelectorAll('.fn-card-body').forEach(function(b) { b.style.display = 'none'; });
+        document.querySelectorAll('.fn-card-toggle').forEach(function(t) { t.textContent = '▸'; });
     }
 
-    function closeGraphCard(nodeId) {
-        var card = graphCardCache[nodeId];
-        if (!card) return;
-        card.remove();
-        delete graphCardCache[nodeId];
+    function fitGraph() {
+        if (_gNetwork) _gNetwork.fit({ animation: { duration: 400, easingFunction: 'easeInOutQuad' } });
     }
-
-    function escapeHtml(text) {
-        var div = document.createElement('div');
-        div.textContent = text;
-        return div.innerHTML;
+    function zoomGraph(scale) {
+        if (!_gNetwork) return;
+        var s = _gNetwork.getScale() * scale;
+        _gNetwork.moveTo({ scale: s, animation: { duration: 250, easingFunction: 'easeInOutQuad' } });
     }
-
-    function highlightNodeConnections(nodeId) {
-        var neighbors = graphNeighbors[nodeId] || {};
-        var nodeUpdates = allNodeIds.map(function(id) {
-            var node = graphNodes.get(id);
-            if (!node) return null;
-            if (id === nodeId) {
-                return {
-                    id: id, opacity: 1.0,
-                    color: { background: node._origColor, border: '#fbbf24' },
-                    font: { color: '#ffffff', size: 14 }, borderWidth: 3
-                };
-            } else if (neighbors[id]) {
-                return {
-                    id: id, opacity: 1.0,
-                    color: { background: node._origColor, border: node._origColor },
-                    font: { color: '#ffffff', size: 12 }, borderWidth: 1
-                };
-            } else {
-                return {
-                    id: id, opacity: 0.15,
-                    color: { background: node._origColor, border: node._origColor },
-                    font: { color: '#666666', size: 11 }, borderWidth: 1
-                };
-            }
-        }).filter(Boolean);
-        graphNodes.update(nodeUpdates);
-
-        var neighborEdgeIds = graphNodeEdges[nodeId] || {};
-        var neighborEdgeSet = {};
-        if (Array.isArray(neighborEdgeIds)) {
-            neighborEdgeIds.forEach(function(eid) { neighborEdgeSet[eid] = true; });
+    function togglePhysics() {
+        _gPhysicsOn = !_gPhysicsOn;
+        if (_gNetwork) _gNetwork.setOptions({ physics: _gPhysicsOn });
+        var btn = document.getElementById('physicsBtn');
+        if (btn) {
+            btn.style.background = _gPhysicsOn ? 'rgba(99,102,241,0.12)' : '';
+            btn.style.color      = _gPhysicsOn ? '#a5b4fc' : '';
+            btn.style.borderColor= _gPhysicsOn ? 'rgba(99,102,241,0.3)' : '';
         }
-        var allEdges = graphEdges.get();
-        var edgeUpdates = allEdges.map(function(edge) {
-            var isNeighborEdge = neighborEdgeSet[edge.id];
-            return {
-                id: edge.id,
-                color: isNeighborEdge ? { color: '#fbbf24', opacity: 1.0 } : { color: '#4b5563', opacity: 0.1 },
-                width: isNeighborEdge ? 3 : 1
-            };
+    }
+    function toggleGraphFullscreen() {
+        var shell = document.querySelector('.fg-shell');
+        shell.classList.toggle('fullscreen');
+        setTimeout(function() {
+            if (_gNetwork) { _gNetwork.redraw(); _gNetwork.fit(); }
+        }, 120);
+    }
+    function searchGraphNodes(q) {
+        if (!_gNodes) return;
+        q = (q || '').toLowerCase().trim();
+        _gNodes.get().forEach(function(n) {
+            var match = !q || (n.label || '').toLowerCase().indexOf(q) !== -1;
+            var orig  = n._origColor || '#6366f1';
+            _gNodes.update({
+                id: n.id,
+                color: match
+                    ? { background: orig, border: orig, highlight: { background: '#f59e0b', border: '#f59e0b' } }
+                    : { background: '#1a1a2a', border: '#1a1a2a' },
+                font: { color: match ? '#ffffff' : '#2a2a40', size: match ? 11 : 10 },
+            });
         });
-        graphEdges.update(edgeUpdates);
     }
 
-    function resetGraphHighlight() {
-        var nodeUpdates = allNodeIds.map(function(id) {
-            var node = graphNodes.get(id);
-            if (!node) return null;
-            return {
-                id: id, opacity: 1.0,
-                color: { background: node._origColor, border: node._origColor },
-                font: { color: '#ffffff', size: 11 }, borderWidth: 1
-            };
-        }).filter(Boolean);
-        graphNodes.update(nodeUpdates);
-
-        var edgeUpdates = graphEdges.get().map(function(edge) {
-            return { id: edge.id, color: { color: '#4b5563', opacity: 0.6 }, width: 1 };
-        });
-        graphEdges.update(edgeUpdates);
-    }
-
-    function initResizeHandle() {
-        var handle = document.getElementById('graph-resize-handle');
-        var container = document.getElementById('graph-container');
-        if (!handle || !container) return;
+    (function() {
+        var handle  = document.getElementById('fgDragHandle');
+        var panel   = document.getElementById('fgDetailPanel');
+        var graphEl = document.getElementById('graph-container');
+        if (!handle || !panel || !graphEl) return;
+        var dragging = false, startY, startPanelH, startGraphH;
 
         handle.addEventListener('mousedown', function(e) {
+            dragging = true;
+            startY       = e.clientY;
+            startPanelH  = panel.offsetHeight;
+            startGraphH  = graphEl.offsetHeight;
+            handle.classList.add('dragging');
+            document.body.style.cursor     = 'row-resize';
+            document.body.style.userSelect = 'none';
             e.preventDefault();
-            var startY = e.clientY;
-            var startHeight = container.offsetHeight;
-
-            function onMouseMove(e) {
-                var newHeight = startHeight + (e.clientY - startY);
-                newHeight = Math.max(200, Math.min(newHeight, window.innerHeight * 0.8));
-                container.style.height = newHeight + 'px';
-            }
-
-            function onMouseUp() {
-                document.removeEventListener('mousemove', onMouseMove);
-                document.removeEventListener('mouseup', onMouseUp);
-                if (graphNetwork) {
-                    graphNetwork.redraw();
-                    graphNetwork.fit();
-                }
-            }
-
-            document.addEventListener('mousemove', onMouseMove);
-            document.addEventListener('mouseup', onMouseUp);
         });
-    }
-
-    function toggleGraphFullscreen() {
-        var container = document.getElementById('graph-container');
-        container.classList.toggle('fullscreen');
-        var btn = document.getElementById('graphFullscreenBtn');
-        btn.textContent = container.classList.contains('fullscreen') ? 'Exit Fullscreen' : 'Fullscreen';
-        var exitBtn = document.getElementById('graphExitFullscreenBtn');
-        exitBtn.style.display = container.classList.contains('fullscreen') ? 'block' : 'none';
-        var handle = document.getElementById('graph-resize-handle');
-        handle.style.display = container.classList.contains('fullscreen') ? 'none' : 'block';
-        if (graphNetwork) {
-            setTimeout(function() { graphNetwork.redraw(); graphNetwork.fit(); }, 100);
-        }
-    }
-
-    function debouncedGraphSearch(query) {
-        if (graphSearchTimer) clearTimeout(graphSearchTimer);
-        graphSearchTimer = setTimeout(function() { searchGraphNodes(query); }, 250);
-    }
-
-    function searchGraphNodes(query) {
-        if (!graphNodes) return;
-        query = query.toLowerCase();
-        var updates = allNodeIds.map(function(id) {
-            var match = !query || graphLabels[id].indexOf(query) !== -1;
-            return {
-                id: id,
-                opacity: match ? 1.0 : 0.15,
-                font: { color: match ? '#ffffff' : '#666666', size: match ? 14 : 11 }
-            };
+        document.addEventListener('mousemove', function(e) {
+            if (!dragging) return;
+            var delta   = startY - e.clientY;
+            var newPH   = Math.max(80,  Math.min(520, startPanelH + delta));
+            var newGH   = Math.max(150, Math.min(600, startGraphH - delta));
+            panel.style.height       = newPH + 'px';
+            graphEl.style.height     = newGH + 'px';
+            if (_gNetwork) _gNetwork.redraw();
         });
-        graphNodes.update(updates);
-    }
+        document.addEventListener('mouseup', function() {
+            if (!dragging) return;
+            dragging = false;
+            handle.classList.remove('dragging');
+            document.body.style.cursor     = '';
+            document.body.style.userSelect = '';
+            if (_gNetwork) _gNetwork.fit();
+        });
 
-    setTimeout(initGraph, 100);
+        handle.addEventListener('touchstart', function(e) {
+            dragging = true;
+            startY      = e.touches[0].clientY;
+            startPanelH = panel.offsetHeight;
+            startGraphH = graphEl.offsetHeight;
+            handle.classList.add('dragging');
+            e.preventDefault();
+        }, { passive: false });
+        document.addEventListener('touchmove', function(e) {
+            if (!dragging) return;
+            var delta = startY - e.touches[0].clientY;
+            panel.style.height   = Math.max(80,  Math.min(520, startPanelH + delta)) + 'px';
+            graphEl.style.height = Math.max(150, Math.min(600, startGraphH - delta)) + 'px';
+        });
+        document.addEventListener('touchend', function() {
+            dragging = false;
+            handle.classList.remove('dragging');
+        });
+    })();
+
+    var _fsStyle = document.createElement('style');
+    _fsStyle.textContent =
+        '.fg-shell.fullscreen{position:fixed!important;inset:0!important;z-index:9999!important;border-radius:0!important;margin:0!important;}' +
+        '.fg-shell.fullscreen #graph-container{height:calc(100vh - 260px)!important;}';
+    document.head.appendChild(_fsStyle);
+
+    setTimeout(initFunctionGraph, 100);
     {% endif %}
 </script>
 {% endblock %}
