@@ -482,7 +482,12 @@
                                         <div>{{ ev[:60] }}</div>
                                     {% endfor %}
                                     {% if evidence|length > 3 %}
-                                        <div class="yara-evidence-more">+{{ evidence|length - 3 }} more</div>
+                                        <div class="yara-evidence-extra" id="ev-{{ loop.index }}" style="display:none;">
+                                            {% for ev in evidence[3:] %}
+                                            <div>{{ ev[:60] }}</div>
+                                            {% endfor %}
+                                        </div>
+                                        <a class="yara-evidence-more" onclick="toggleEvidence('ev-{{ loop.index }}', this)">+{{ evidence|length - 3 }} more</a>
                                     {% endif %}
                                 {% else %}
                                     <span style="color:var(--text-muted); font-style:italic;">Condition match</span>
@@ -816,7 +821,11 @@
         font-size: 10px;
         color: var(--text-muted);
         font-style: italic;
+        cursor: pointer;
+        display: inline-block;
+        margin-top: 2px;
     }
+    .yara-evidence-more:hover { color: var(--accent); }
     .yara-pct-cell {
         white-space: nowrap;
         min-width: 100px;
@@ -1457,6 +1466,17 @@
         if (!body) return;
         body.classList.toggle('collapsed');
         if (icon) icon.innerHTML = body.classList.contains('collapsed') ? '&#9654;' : '&#9660;';
+    }
+
+    function toggleEvidence(id, link) {
+        const el = document.getElementById(id);
+        if (el.style.display === 'none') {
+            el.style.display = 'block';
+            link.textContent = '« Show less';
+        } else {
+            el.style.display = 'none';
+            link.textContent = '+' + el.children.length + ' more';
+        }
     }
 
     function copyText(text, btn) {
