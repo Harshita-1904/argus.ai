@@ -10,8 +10,8 @@ services:
     environment:
       - GLM_API_KEY=${GLM_API_KEY:-}
       - LLM_BASE_URL=${LLM_BASE_URL:-https://api.ai.oac/v1}
-      - LLM_MODEL=${LLM_MODEL:-glm-4-flash}
-      - CHAT_MODEL=${CHAT_MODEL:-glm-4-flash}
+      - LLM_MODEL=${LLM_MODEL:-GLM5}
+      - CHAT_MODEL=${CHAT_MODEL:-GLM5}
       - LLM_VERIFY_SSL=${LLM_VERIFY_SSL:-true}
       - FLASK_SECRET_KEY=${FLASK_SECRET_KEY:-}
       - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}

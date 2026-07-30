@@ -163,7 +163,7 @@ Respond with a JSON object matching this exact schema:
 {prompt_context}
 === ANALYSIS DATA END ===
 
-CRITICAL: Output ONLY the JSON object. Do not include any text, reasoning, or commentary before or after the JSON. Do not wrap the JSON in markdown code fences. The response must start with {{ and end with }}.
+CRITICAL: Output ONLY the JSON object. Do not include any text, reasoning, or commentary before or after the JSON. Do not wrap the JSON in markdown code fences. The response must start with {{ and end with }}. Do NOT include a "reasoning" field in the JSON — put all analysis directly into the structured fields.
 """
 
     max_attempts = 2
@@ -179,7 +179,7 @@ CRITICAL: Output ONLY the JSON object. Do not include any text, reasoning, or co
                     {"role": "user", "content": prompt}
                 ],
                 temperature=0,
-                max_tokens=8192,
+                max_tokens=16384,
             )
             llm_elapsed = round(time.time() - t0, 2)
 

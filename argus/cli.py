@@ -136,7 +136,7 @@ def llm(sample, output, llm_key, llm_base_url, llm_model):
 @cli.command()
 def check():
     """Check pipeline dependencies and configuration."""
-        console.print("[bold]argus.ai Dependency Check[/bold]\n")
+    console.print("[bold]argus.ai Dependency Check[/bold]\n")
 
     checks = [
         ("pefile", lambda: __import__("pefile")),

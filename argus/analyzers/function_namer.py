@@ -124,7 +124,7 @@ Respond with JSON only:
                 {"role": "user", "content": user_prompt},
             ],
             temperature=0,
-            max_tokens=8192,
+            max_tokens=16384,
         )
 
         raw = content if content else None
